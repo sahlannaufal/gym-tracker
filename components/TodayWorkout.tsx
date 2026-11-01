@@ -7,12 +7,12 @@ import { useCoachGoal } from "@/lib/useCoachGoal";
 import { DAY_LABELS } from "@/lib/types";
 import { formatDate, todayLocalISO, weekdayFromISO } from "@/lib/format";
 import type { Workout, WorkoutInput } from "@/lib/types";
-import FloatingRestTimer from "./FloatingRestTimer";
 import ExerciseTutorialModal from "./ExerciseTutorialModal";
 import TemporaryExerciseSwapSheet from "./TemporaryExerciseSwapSheet";
 import type { ExerciseCatalogItem } from "@/lib/exerciseCatalog";
 import type { WorkoutTrackingContext } from "@/lib/useWorkouts";
 import { trackEvent } from "@/lib/analytics";
+import { useRestTimer } from "@/components/RestTimerProvider";
 
 const inputClass =
   "w-full rounded-xl border border-gray-700 bg-gray-900 px-4 py-2.5 text-gray-100 " +
@@ -372,10 +372,8 @@ export default function TodayWorkout({
   const { store, setAssignment, clearAssignment } = useTrainingPrograms();
   const { goal } = useCoachGoal();
   const { workouts, addWorkout, updateWorkout, removeWorkout } = useWorkouts();
+  const { startRestTimer } = useRestTimer();
   const [date, setDate] = useState(() => todayLocalISO());
-  const [timerOpen, setTimerOpen] = useState(false);
-  const [timerExercise, setTimerExercise] = useState<string>();
-  const [timerRestartKey, setTimerRestartKey] = useState(0);
   const [tutorialExercise, setTutorialExercise] = useState<{ name: string; id?: string } | null>(null);
   const [temporarySwaps, setTemporarySwaps] = useState<Record<string, TemporaryExerciseSwap>>({});
   const [temporarySwapStorageReady, setTemporarySwapStorageReady] = useState(false);
@@ -429,12 +427,6 @@ export default function TodayWorkout({
       // Temporary substitutions remain usable in memory if session storage is unavailable.
     }
   }, [date, temporarySwaps, temporarySwapStorageReady]);
-
-  const startRestTimer = (exercise: string) => {
-    setTimerExercise(exercise);
-    setTimerRestartKey((current) => current + 1);
-    setTimerOpen(true);
-  };
 
   if (!store) {
     return <p className="text-gray-500">Memuat...</p>;
@@ -663,12 +655,6 @@ export default function TodayWorkout({
         />
       )}
 
-      <FloatingRestTimer
-        open={timerOpen}
-        restartKey={timerRestartKey}
-        exercise={timerExercise}
-        onClose={() => setTimerOpen(false)}
-      />
       <ExerciseTutorialModal
         exercise={tutorialExercise?.name}
         exerciseId={tutorialExercise?.id}

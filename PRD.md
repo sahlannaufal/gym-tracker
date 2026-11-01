@@ -148,6 +148,7 @@ Aplikasi web sederhana (MVP) untuk mencatat dan memantau progres latihan beban (
 - Kontrol: **Jeda/Lanjut**, ulangi setelah selesai, **Lewati** untuk menutup panel, dan toggle **Suara Nyala/Mati** (`gym_tracker_rest_muted_v1`).
 - Saat selesai, timer memberikan notifikasi **beep via Web Audio API** + **vibrasi** kecuali muted. Form tetap terbuka agar pengguna dapat mencatat set berikutnya atau kembali melalui navigasi aplikasi.
 - Countdown memakai deadline waktu nyata, bukan sekadar pengurangan per callback interval. Jadi saat tab/PWA berada di background, sisa waktu dihitung ulang ketika aplikasi dibuka atau aktif kembali.
+- Satu timer dimiliki provider pada layout root agar hitung mundur dan kontrolnya tetap hidup saat pengguna berpindah halaman di aplikasi. Timer disembunyikan pada route marketing dan publik, tetapi countdown tidak di-reset dan kembali tampil saat pengguna kembali ke aplikasi.
 - Timer berjalan penuh di client (tidak ada request jaringan), aman untuk mode offline/PWA.
 - Pada form inline **Latihan Hari Ini**, timer yang sama dimulai manual melalui tombol **"Mulai Istirahat"** di dalam kartu latihan. Timer tetap terlihat saat collapse ditutup atau latihan lain dibuka; memulai timer dari latihan lain akan mereset timer aktif menggunakan durasi preferensi terakhir.
 

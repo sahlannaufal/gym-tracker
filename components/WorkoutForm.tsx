@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { useWorkouts } from "@/lib/useWorkouts";
 import { useCustomExercises } from "@/lib/useCustomExercises";
 import { todayLocalISO } from "@/lib/format";
+import { useRestTimer } from "@/components/RestTimerProvider";
 import {
   CUSTOM_EXERCISE_VALUE,
 } from "@/lib/constants/exercises";
-import FloatingRestTimer from "./FloatingRestTimer";
 import ExerciseCatalogPicker from "./ExerciseCatalogPicker";
 import ExerciseTutorialModal from "./ExerciseTutorialModal";
 
@@ -101,6 +101,7 @@ export default function WorkoutForm({
   initialExercise?: string;
 }) {
   const router = useRouter();
+  const { startRestTimer } = useRestTimer();
   const { workouts, isLoaded, addWorkout } = useWorkouts();
   const { customExercises, addCustomExercise } = useCustomExercises();
   const [values, setValues] = useState<FormValues>(() => {
@@ -108,9 +109,6 @@ export default function WorkoutForm({
     return { ...initialValues, exerciseSelect: initialExercise };
   });
   const [errors, setErrors] = useState<FormErrors>({});
-  const [timerOpen, setTimerOpen] = useState(false);
-  const [timerExercise, setTimerExercise] = useState<string>();
-  const [timerRestartKey, setTimerRestartKey] = useState(0);
   const [saveNotice, setSaveNotice] = useState(false);
   const [exercisePickerOpen, setExercisePickerOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
@@ -186,9 +184,7 @@ export default function WorkoutForm({
       { inputMethod: "manual_form" },
     );
     if (!savedWorkout) return;
-    setTimerExercise(exercise);
-    setTimerRestartKey((current) => current + 1);
-    setTimerOpen(true);
+    startRestTimer(exercise);
     setSaveNotice(true);
     if (noticeTimeoutRef.current !== null) {
       window.clearTimeout(noticeTimeoutRef.current);
@@ -328,12 +324,6 @@ export default function WorkoutForm({
         </div>
       )}
 
-      <FloatingRestTimer
-        open={timerOpen}
-        restartKey={timerRestartKey}
-        exercise={timerExercise}
-        onClose={() => setTimerOpen(false)}
-      />
       <ExerciseTutorialModal exercise={tutorialExercise} onClose={() => setTutorialExercise(undefined)} />
     </form>
   );

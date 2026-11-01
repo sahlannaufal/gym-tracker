@@ -7,6 +7,7 @@ import MixpanelAnalytics from "@/components/MixpanelAnalytics";
 import packageJson from "@/package.json";
 import AuthGate from "@/components/AuthGate";
 import AppShell from "@/components/AppShell";
+import { RestTimerProvider } from "@/components/RestTimerProvider";
 
 export const metadata: Metadata = {
   applicationName: "Gym Progress Tracker",
@@ -45,9 +46,11 @@ export default function RootLayout({
     <>
       <MixpanelAnalytics appVersion={packageJson.version} />
       <SyncEngine />
-      <AuthGate>
-        <AppShell>{children}</AppShell>
-      </AuthGate>
+      <RestTimerProvider>
+        <AuthGate>
+          <AppShell>{children}</AppShell>
+        </AuthGate>
+      </RestTimerProvider>
     </>
   );
 
