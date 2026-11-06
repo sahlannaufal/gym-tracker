@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import CoachIcon from "./CoachIcon";
+import CoachPurchaseOffer from "./CoachPurchaseOffer";
 import { supabase } from "@/lib/supabase/client";
 import { trackEvent } from "@/lib/analytics";
 
@@ -15,10 +16,7 @@ type CoachPurchaseFlowProps = {
 
 type PurchaseStep = "offer" | "checkout";
 const COACH_REGULAR_PRICE_IDR = 95_000;
-
-function CheckIcon() {
-  return <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-5 w-5 shrink-0 text-lime-300"><path d="m5 10 3.2 3.2L15.5 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
-}
+const COACH_OFFER_VERSION = "personal_trainer_v3";
 
 type PurchaseConfig = {
   available: boolean;
@@ -40,6 +38,9 @@ function RegularPriceStrike({ className = "" }: { className?: string }) {
 export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOrderId = null, placement = "profile" }: CoachPurchaseFlowProps) {
   const [step, setStep] = useState<PurchaseStep>("offer");
   const [config, setConfig] = useState<PurchaseConfig | null>(null);
+  const [configLoading, setConfigLoading] = useState(true);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [configAttempt, setConfigAttempt] = useState(0);
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [orderId, setOrderId] = useState("");
@@ -49,6 +50,11 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
   const [message, setMessage] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const completedOrders = useRef(new Set<string>());
+  const onActivatedRef = useRef(onActivated);
+
+  useEffect(() => {
+    onActivatedRef.current = onActivated;
+  }, [onActivated]);
 
   function trackPurchaseCompleted(completedOrderId: string) {
     if (!completedOrderId || completedOrders.current.has(completedOrderId)) return;
@@ -66,7 +72,7 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
     if (returnOrderId) {
       trackEvent("Coach Checkout Resumed", { placement, resume_source: "payment_return" });
     } else {
-      trackEvent("Coach Purchase Offer Viewed", { placement });
+      trackEvent("Coach Purchase Offer Viewed", { placement, offer_version: COACH_OFFER_VERSION });
     }
     setStep(returnOrderId ? "checkout" : "offer");
     setMessage("");
@@ -74,18 +80,32 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
     setOrderId(returnOrderId ?? "");
     setCheckoutUrl("");
     setOrderStatus(returnOrderId ? "pending" : "");
+    setConfig(null);
+    setConfigLoading(true);
+    setConfigError(null);
+  }, [open, returnOrderId, placement]);
+
+  useEffect(() => {
+    if (!open) return;
     let active = true;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15_000);
+    setConfigLoading(true);
+    setConfigError(null);
+
     async function loadConfig() {
-      if (!supabase) return;
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) return;
-      const response = await fetch("/api/coach/checkout", {
-        headers: { Authorization: `Bearer ${session.access_token}` },
-        cache: "no-store",
-      });
-      if (!response.ok) return;
-      const result = await response.json() as PurchaseConfig;
-      if (active) {
+      try {
+        if (!supabase) throw new Error("account_unavailable");
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) throw new Error("session_unavailable");
+        const response = await fetch("/api/coach/checkout", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("config_unavailable");
+        const result = await response.json() as PurchaseConfig;
+        if (!active) return;
         setConfig(result);
         setName((currentName) => currentName || result.customerName);
         if (result.pendingOrder) {
@@ -104,16 +124,30 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
           if (pendingOrder.status === "paid") {
             trackPurchaseCompleted(pendingOrder.id);
             setStatusMessage("Pembayaran berhasil. Coach Personal aktif selamanya.");
-            onActivated?.();
+            onActivatedRef.current?.();
           } else if (pendingOrder.status === "pending") {
             setStatusMessage("Pesanan sebelumnya ditemukan. Lanjutkan pembayaran atau periksa statusnya.");
           }
         }
+      } catch {
+        if (active) {
+          setConfig(null);
+          setConfigError("Harga belum dapat dimuat. Periksa koneksi lalu coba lagi.");
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (active) setConfigLoading(false);
       }
     }
     void loadConfig();
-    return () => { active = false; };
-  }, [open, returnOrderId, onActivated, placement]);
+    // Retrying price loading must preserve the current checkout step and form.
+    // Callback updates must not restart a purchase that is already in progress.
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearTimeout(timeoutId);
+    };
+  }, [open, returnOrderId, placement, configAttempt]);
 
   async function createInvoice() {
     if (!supabase || !config?.available) return;
@@ -178,7 +212,7 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
       if (result.order.status === "paid") {
         trackPurchaseCompleted(result.order.id);
         setStatusMessage("Pembayaran berhasil. Coach Personal aktif selamanya.");
-        onActivated?.();
+        onActivatedRef.current?.();
       } else if (result.order.status === "pending") {
         setStatusMessage("Pembayaran masih menunggu. Jika sudah membayar, tunggu sebentar lalu periksa kembali.");
       } else {
@@ -231,7 +265,7 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
             });
             trackPurchaseCompleted(result.order.id);
             setStatusMessage("Pembayaran berhasil. Coach Personal aktif selamanya.");
-            onActivated?.();
+            onActivatedRef.current?.();
             return;
           }
           if (result.order.status !== "pending") {
@@ -272,9 +306,20 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
     }
     void loadReturnedPayment();
     return () => { active = false; };
-  }, [open, returnOrderId, onActivated]);
+  }, [open, returnOrderId]);
 
   if (!open) return null;
+
+  const price = configLoading ? (
+    <span role="status" className="text-sm font-medium text-gray-400">Memuat harga…</span>
+  ) : config?.amount ? (
+    <>
+      {config.amount < COACH_REGULAR_PRICE_IDR && <RegularPriceStrike />}
+      <span className="font-bold text-white">{formatRupiah(config.amount)}</span>
+    </>
+  ) : (
+    <span className="text-sm font-medium text-gray-400">Harga belum tersedia</span>
+  );
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-gray-950/80 p-0 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="coach-purchase-title">
@@ -294,28 +339,16 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
         </div>
 
         {step === "offer" ? (
-          <div className="p-5 sm:p-6">
-            <p className="text-xs font-medium text-lime-300">PROGRAM LATIHAN UNTUK PEMULA</p>
-            <h2 id="coach-purchase-title" className="mt-2 max-w-sm text-2xl font-bold leading-tight text-white sm:text-[28px]">Mulai latihan dengan program yang terarah.</h2>
-            <div className="mt-6 rounded-2xl border border-lime-300/20 bg-gradient-to-br from-lime-300/10 to-gray-900 p-4 sm:p-5">
-              <div className="flex items-start justify-between gap-4">
-                <div><p className="text-sm font-semibold text-white">Coach Personal</p><p className="mt-1 text-sm text-gray-400">Akses selamanya</p></div>
-                <span className="rounded-full border border-lime-300/20 bg-lime-300/10 px-2.5 py-1 text-[11px] font-semibold text-lime-200">Lifetime</span>
-              </div>
-              <div className="mt-5">
-                {config?.amount != null && config.amount < COACH_REGULAR_PRICE_IDR && <RegularPriceStrike />}
-                <p className="text-lg font-bold text-white">{config?.amount ? formatRupiah(config.amount) : "Harga belum dikonfigurasi"}</p>
-              </div>
-            </div>
-
-            <ul className="mt-5 space-y-3">
-              <li className="flex items-center gap-3 text-sm text-gray-200"><CheckIcon />Program berdasarkan tujuan dan pengalaman latihan</li>
-              <li className="flex items-center gap-3 text-sm text-gray-200"><CheckIcon />Pilihan gerakan menyesuaikan alat yang tersedia</li>
-              <li className="flex items-center gap-3 text-sm text-gray-200"><CheckIcon />Perbarui program sesuai kebutuhan</li>
-            </ul>
-
-          <button type="button" onClick={() => { trackEvent("Coach Checkout Details Viewed", { placement }); setStep("checkout"); }} className="mt-7 w-full rounded-xl bg-lime-300 px-4 py-3.5 text-sm font-bold text-gray-950 transition hover:bg-lime-200 focus:outline-none focus:ring-2 focus:ring-lime-200 focus:ring-offset-2 focus:ring-offset-gray-950">Lihat ringkasan pesanan</button>
-          </div>
+          <CoachPurchaseOffer
+            price={price}
+            loading={configLoading}
+            unavailable={!configLoading && !config?.available}
+            onRetry={() => setConfigAttempt((attempt) => attempt + 1)}
+            onContinue={() => {
+              trackEvent("Coach Checkout Details Viewed", { placement, offer_version: COACH_OFFER_VERSION });
+              setStep("checkout");
+            }}
+          />
         ) : (
           <div className="p-5 sm:p-6">
             {!orderId && <button type="button" onClick={() => setStep("offer")} className="inline-flex items-center gap-2 text-xs font-medium text-gray-400 transition hover:text-white">
@@ -331,7 +364,7 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
                 <div><p className="text-sm font-semibold text-white">Coach Personal</p><p className="mt-1 text-xs text-gray-500">Akses selamanya</p></div>
                 <span className="text-xs font-semibold text-lime-300">Digital</span>
               </div>
-              <div className="flex items-center justify-between gap-4 py-4 text-sm"><span className="text-gray-400">Total pembayaran</span><span className="flex flex-col items-end font-semibold text-white">{config?.amount != null && config.amount < COACH_REGULAR_PRICE_IDR && <RegularPriceStrike />}{config?.amount ? formatRupiah(config.amount) : "Belum tersedia"}</span></div>
+              <div className="flex items-center justify-between gap-4 py-4 text-sm"><span className="text-gray-400">Total pembayaran</span><span className="flex flex-col items-end font-semibold text-white">{price}</span></div>
             </div>
 
             {!orderId ? (
@@ -362,7 +395,12 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
 
             {!orderId && <button type="button" onClick={() => void createInvoice()} disabled={busy || !config?.available || name.trim().length < 2 || mobile.trim().length < 8} className="mt-6 w-full rounded-xl bg-lime-300 px-4 py-3.5 text-sm font-bold text-gray-950 disabled:cursor-not-allowed disabled:bg-gray-800 disabled:text-gray-500">{busy ? "Menyiapkan pembayaran…" : "Lanjutkan ke pembayaran"}</button>}
             {message && <p role="alert" className="mt-3 text-center text-sm text-rose-300">{message}</p>}
-            {!config?.available && !orderId && <p className="mt-3 text-center text-xs text-gray-500">Checkout belum dikonfigurasi.</p>}
+            {!configLoading && !config?.available && !orderId && (
+              <div className="mt-3 text-center">
+                <p role="alert" className="text-xs text-gray-400">{configError ?? "Pembayaran sedang belum tersedia. Coba lagi sebentar."}</p>
+                <button type="button" onClick={() => setConfigAttempt((attempt) => attempt + 1)} className="mt-1 min-h-11 px-3 text-sm font-semibold text-lime-300 underline underline-offset-4">Coba lagi</button>
+              </div>
+            )}
             {orderStatus === "paid" && <button type="button" onClick={onClose} className="mt-4 w-full rounded-xl bg-lime-300 px-4 py-3.5 text-sm font-bold text-gray-950">Mulai gunakan Coach</button>}
           </div>
         )}
