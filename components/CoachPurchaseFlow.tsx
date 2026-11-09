@@ -56,6 +56,17 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
     onActivatedRef.current = onActivated;
   }, [onActivated]);
 
+  function closePurchase(closeSource: "close_button" | "backdrop") {
+    if (step === "offer") {
+      trackEvent("Coach Purchase Offer Closed", {
+        placement,
+        offer_version: COACH_OFFER_VERSION,
+        close_source: closeSource,
+      });
+    }
+    onClose();
+  }
+
   function trackPurchaseCompleted(completedOrderId: string) {
     if (!completedOrderId || completedOrders.current.has(completedOrderId)) return;
     completedOrders.current.add(completedOrderId);
@@ -323,7 +334,7 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-gray-950/80 p-0 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="coach-purchase-title">
-      <button type="button" className="absolute inset-0" onClick={onClose} aria-label="Tutup" />
+      <button type="button" className="absolute inset-0" onClick={() => closePurchase("backdrop")} aria-label="Tutup" />
       <section className="relative max-h-[92svh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-gray-800 bg-gray-950 shadow-2xl shadow-black/40 sm:rounded-3xl">
         <div className="flex items-center justify-between border-b border-gray-800 px-5 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
@@ -333,7 +344,7 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
               <p className="text-xs text-gray-500">Akses Coach Personal</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-full text-gray-400 transition hover:bg-gray-800 hover:text-white" aria-label="Tutup dialog">
+          <button type="button" onClick={() => closePurchase("close_button")} className="grid h-9 w-9 place-items-center rounded-full text-gray-400 transition hover:bg-gray-800 hover:text-white" aria-label="Tutup dialog">
             <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-5 w-5"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
           </button>
         </div>
