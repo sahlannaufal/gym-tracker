@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import CoachPurchaseFlow from "./CoachPurchaseFlow";
 import { useAuth } from "@/lib/useAuth";
 import { supabase } from "@/lib/supabase/client";
+import { broadcastCoachEntitlementUpdated, requestCoachSetup } from "@/lib/useCoachEntitlement";
 import {
   consumeCoachOfferIntent,
   hasCoachOfferIntent,
@@ -13,6 +15,8 @@ import {
 
 export default function CoachSessionOffer() {
   const { user, loading, configured } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [placement, setPlacement] = useState<"session_start" | "referral_link">("session_start");
   const inspectedUserId = useRef<string | null>(null);
@@ -63,15 +67,18 @@ export default function CoachSessionOffer() {
     };
   }, [configured, loading, user?.id]);
 
+  // Popup tetap terbuka agar pembeli melihat layar sukses + panduan Coach.
   function handleActivated() {
-    setOpen(false);
-    window.dispatchEvent(new Event("coach-entitlement-updated"));
-    try {
-      window.localStorage.setItem("coach-entitlement-updated", String(Date.now()));
-    } catch {
-      // Pembaruan entitlement tetap berlaku meski storage browser tidak tersedia.
-    }
+    broadcastCoachEntitlementUpdated();
   }
 
-  return <CoachPurchaseFlow open={open} onClose={() => setOpen(false)} onActivated={handleActivated} placement={placement} />;
+  // Beranda & Profil memuat CoachEntry yang bisa langsung membuka setup;
+  // halaman lain diarahkan ke Beranda dengan penanda `coach_setup`.
+  function handleStartSetup() {
+    setOpen(false);
+    if (pathname === "/" || pathname === "/account") requestCoachSetup({ skipGuide: true });
+    else router.push("/?coach_setup=1");
+  }
+
+  return <CoachPurchaseFlow open={open} onClose={() => setOpen(false)} onActivated={handleActivated} onStartSetup={handleStartSetup} placement={placement} />;
 }

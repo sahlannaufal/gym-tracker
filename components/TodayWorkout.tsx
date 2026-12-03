@@ -546,6 +546,14 @@ export default function TodayWorkout({
           <div><p className="text-sm font-semibold text-lime-200">Rotasi Program</p></div>
           <span className="shrink-0 rounded-full bg-gray-900 px-2.5 py-1 text-xs text-gray-400">{coachPrograms.length} sesi</span>
         </div>
+        {/* Petunjuk pemakaian pertama: tampil sampai ada sesi Coach yang benar-benar tercatat. */}
+        {previousCoachUses.length === 0 && (selectedIsCoachProgram ? !coachProgramWasUsed(selectedProgram!.id, date) : !assignment) && (
+          <p className="mt-2 text-xs leading-5 text-gray-300">
+            {selectedIsCoachProgram
+              ? "Buka tiap gerakan di bawah, isi beban dan repetisi per set. Alat sedang dipakai? Tekan ikon ganti untuk gerakan pengganti."
+              : "Program Coach siap. Tekan Pilih sesi berikutnya untuk mulai latihan hari ini."}
+          </p>
+        )}
         {nextCoachProgram && !assignment && <button type="button" onClick={() => selectCoachProgram(nextCoachProgram.id, "rotation_button")} className="mt-3 w-full rounded-xl bg-lime-400 px-4 py-2.5 text-left text-sm font-bold text-gray-950 hover:bg-lime-300">Pilih sesi berikutnya · {nextCoachProgram.name.replace("Coach · ", "")}</button>}
         {previousCoachUses[0] && <p className="mt-2 text-xs text-gray-500">Terakhir dipakai {formatDate(previousCoachUses[0][0])}: {store.programs.find((program) => program.id === previousCoachUses[0][1].programId)?.name.replace("Coach · ", "")}</p>}
         {selectedProgram && coachProgramIds.has(selectedProgram.id) && <p className={`mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${coachProgramWasUsed(selectedProgram.id, date) ? "bg-lime-400/10 text-lime-200" : "bg-gray-900 text-gray-400"}`}>{coachProgramWasUsed(selectedProgram.id, date) ? <><svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m4 10 4 4 8-8" /></svg>Sudah digunakan hari ini</> : "Belum digunakan hari ini"}</p>}

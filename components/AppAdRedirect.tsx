@@ -3,7 +3,9 @@
 import { useEffect } from "react";
 import { supabase } from "@/lib/supabase/client";
 
-const REDIRECT_INTERVAL_MS = 5 * 60 * 1000;
+const DEFAULT_REDIRECT_INTERVAL_MS = 5 * 60 * 1000;
+const MIN_INTERVAL_MINUTES = 1;
+const MAX_INTERVAL_MINUTES = 120;
 const ENTITLEMENT_UPDATED_EVENT = "coach-entitlement-updated";
 const ENTITLEMENT_UPDATED_STORAGE_KEY = "coach-entitlement-updated";
 const AD_ROTATION_KEY_PREFIX = "gym_tracker_app_ad_rotation_v1_";
@@ -16,6 +18,15 @@ function getSafeAdUrl(value: string | null | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+// Jeda diatur admin di /dashboard/ads; nilai tidak valid atau kolom yang belum
+// dimigrasi kembali ke default lima menit.
+function getIntervalMs(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) &&
+    value >= MIN_INTERVAL_MINUTES && value <= MAX_INTERVAL_MINUTES
+    ? value * 60 * 1000
+    : DEFAULT_REDIRECT_INTERVAL_MS;
 }
 
 function getSafeAdUrls(value: unknown, fallback: string | null | undefined): string[] {
@@ -60,7 +71,8 @@ export default function AppAdRedirect() {
     let currentUserId: string | null = null;
     const fallbackAdIndexes = new Map<string, number>();
     let checkSequence = 0;
-    let remainingMs = REDIRECT_INTERVAL_MS;
+    let intervalMs = DEFAULT_REDIRECT_INTERVAL_MS;
+    let remainingMs = intervalMs;
     let timerId: number | null = null;
     let timerStartedAt: number | null = null;
 
@@ -109,20 +121,20 @@ export default function AppAdRedirect() {
         (!data.current_period_end || data.current_period_end > new Date().toISOString());
       if (isPremium) {
         canRedirect = false;
-        remainingMs = REDIRECT_INTERVAL_MS;
+        remainingMs = intervalMs;
         return;
       }
 
       const { data: adSettings, error: adSettingsError } = await supabase!
         .from("app_ad_settings")
-        .select("enabled,target_urls,target_url")
+        .select("*")
         .eq("id", 1)
         .maybeSingle();
       if (!active || sequence !== checkSequence || !canRedirect || currentUserId !== userId || adSettingsError) return;
       const urls = getSafeAdUrls(adSettings?.target_urls, adSettings?.target_url);
       if (!adSettings?.enabled || urls.length === 0) {
         canRedirect = false;
-        remainingMs = REDIRECT_INTERVAL_MS;
+        remainingMs = intervalMs;
         stopTimer();
         return;
       }
@@ -131,10 +143,11 @@ export default function AppAdRedirect() {
         return;
       }
 
+      intervalMs = getIntervalMs(adSettings.interval_minutes);
       const latestRedirectUrl = getNextAdUrl(urls, userId, fallbackAdIndexes);
       if (!latestRedirectUrl) return;
-      // If the user returns with Back, start a fresh five-minute interval.
-      remainingMs = REDIRECT_INTERVAL_MS;
+      // If the user returns with Back, start a fresh interval.
+      remainingMs = intervalMs;
       window.location.assign(latestRedirectUrl);
     };
 
@@ -145,7 +158,7 @@ export default function AppAdRedirect() {
       currentUserId = userId;
       canRedirect = false;
       stopTimer();
-      if (userChanged) remainingMs = REDIRECT_INTERVAL_MS;
+      if (userChanged) remainingMs = intervalMs;
 
       if (!userId) return;
 
@@ -161,19 +174,24 @@ export default function AppAdRedirect() {
       const isPremium = data?.status === "active" &&
         (!data.current_period_end || data.current_period_end > new Date().toISOString());
       if (isPremium) {
-        remainingMs = REDIRECT_INTERVAL_MS;
+        remainingMs = intervalMs;
         return;
       }
 
       const { data: adSettings, error: adSettingsError } = await supabase!
         .from("app_ad_settings")
-        .select("enabled,target_urls,target_url")
+        .select("*")
         .eq("id", 1)
         .maybeSingle();
       if (!active || sequence !== checkSequence || adSettingsError) return;
 
+      // Terapkan jeda terbaru. Jeda yang diperpendek admin langsung berlaku
+      // tanpa menunggu sisa hitungan lama selesai.
+      intervalMs = getIntervalMs(adSettings?.interval_minutes);
+      remainingMs = userChanged ? intervalMs : Math.min(remainingMs, intervalMs);
+
       if (!adSettings?.enabled || getSafeAdUrls(adSettings.target_urls, adSettings.target_url).length === 0) {
-        remainingMs = REDIRECT_INTERVAL_MS;
+        remainingMs = intervalMs;
         return;
       }
 
@@ -194,7 +212,7 @@ export default function AppAdRedirect() {
       canRedirect = false;
       recordElapsedTime();
       stopTimer();
-      remainingMs = REDIRECT_INTERVAL_MS;
+      remainingMs = intervalMs;
     };
 
     const handleStorage = (event: StorageEvent) => {

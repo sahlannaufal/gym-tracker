@@ -9,6 +9,7 @@ import { getExerciseMuscles } from "@/lib/constants/exerciseMuscles";
 import ActivityHeatmap from "./ActivityHeatmap";
 import MuscleBodyMap from "./MuscleBodyMap";
 import CoachEntry from "./CoachEntry";
+import CoachSetupReminder from "./CoachSetupReminder";
 
 function StatCard({ label, value }: { label: string; value: number }) {
   return (
@@ -123,6 +124,7 @@ export default function Dashboard() {
           <h1 className="text-2xl font-bold">Dashboard</h1>
           <CoachEntry placement="dashboard" />
         </div>
+        <CoachSetupReminder />
         <TodayProgramCard store={store} />
         <ActivityHeatmap workouts={workouts} />
         <div className="rounded-2xl border border-dashed border-gray-700 p-8 text-center">
@@ -170,6 +172,8 @@ export default function Dashboard() {
         <h1 className="text-2xl font-bold">Dashboard</h1>
         <CoachEntry placement="dashboard" />
       </div>
+
+      <CoachSetupReminder />
 
       <TodayProgramCard store={store} />
 

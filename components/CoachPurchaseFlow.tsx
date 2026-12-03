@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import CoachIcon from "./CoachIcon";
 import CoachPurchaseOffer from "./CoachPurchaseOffer";
+import CoachGuideSteps from "./CoachGuide";
 import { supabase } from "@/lib/supabase/client";
 import { trackEvent } from "@/lib/analytics";
 
@@ -10,6 +11,8 @@ type CoachPurchaseFlowProps = {
   open: boolean;
   onClose: () => void;
   onActivated?: () => void;
+  /** Dipanggil dari layar sukses untuk langsung membuka setup program Coach. */
+  onStartSetup?: () => void;
   returnOrderId?: string | null;
   placement?: "dashboard" | "profile" | "referral_link" | "session_start";
 };
@@ -35,7 +38,7 @@ function RegularPriceStrike({ className = "" }: { className?: string }) {
   return <del className={`text-xs text-red-400 line-through ${className}`}>{formatRupiah(COACH_REGULAR_PRICE_IDR)}</del>;
 }
 
-export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOrderId = null, placement = "profile" }: CoachPurchaseFlowProps) {
+export default function CoachPurchaseFlow({ open, onClose, onActivated, onStartSetup, returnOrderId = null, placement = "profile" }: CoachPurchaseFlowProps) {
   const [step, setStep] = useState<PurchaseStep>("offer");
   const [config, setConfig] = useState<PurchaseConfig | null>(null);
   const [configLoading, setConfigLoading] = useState(true);
@@ -412,7 +415,17 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, returnOr
                 <button type="button" onClick={() => setConfigAttempt((attempt) => attempt + 1)} className="mt-1 min-h-11 px-3 text-sm font-semibold text-lime-300 underline underline-offset-4">Coba lagi</button>
               </div>
             )}
-            {orderStatus === "paid" && <button type="button" onClick={onClose} className="mt-4 w-full rounded-xl bg-lime-300 px-4 py-3.5 text-sm font-bold text-gray-950">Mulai gunakan Coach</button>}
+            {orderStatus === "paid" && (
+              <>
+                <div className="mt-5 rounded-2xl border border-lime-300/20 bg-lime-300/5 p-4">
+                  <p className="text-sm font-bold text-lime-200">Cara memakai Coach</p>
+                  <p className="mt-1 text-xs leading-5 text-gray-400">Buat program pertamamu dalam sekitar 2 menit.</p>
+                  <CoachGuideSteps className="mt-4" />
+                </div>
+                <button type="button" onClick={() => { trackEvent("Coach Guide Action", { action: "start_setup", source: "payment_success" }); (onStartSetup ?? onClose)(); }} className="mt-4 w-full rounded-xl bg-lime-300 px-4 py-3.5 text-sm font-bold text-gray-950 transition hover:bg-lime-200">Buat Program Sekarang</button>
+                <button type="button" onClick={() => { trackEvent("Coach Guide Action", { action: "later", source: "payment_success" }); onClose(); }} className="mt-2 min-h-11 w-full text-sm font-semibold text-gray-400 transition hover:text-white">Nanti saja</button>
+              </>
+            )}
           </div>
         )}
       </section>

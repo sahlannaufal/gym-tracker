@@ -15,6 +15,7 @@ import { supabase } from "@/lib/supabase/client";
 import CoachIcon from "./CoachIcon";
 import CoachEquipmentScene from "./CoachEquipmentScene";
 import CoachMuscleSelector from "./CoachMuscleSelector";
+import CoachGuideSteps from "./CoachGuide";
 import ExerciseTutorialModal from "./ExerciseTutorialModal";
 import { trackEvent } from "@/lib/analytics";
 
@@ -38,6 +39,8 @@ type CoachSheetProps = {
   onClose: () => void;
   onUseRecommendation: (input: CoachSetup, recommendation: CoachProgramRecommendation) => Promise<void>;
   placement?: "dashboard" | "profile";
+  /** Tampilkan panduan sebelum langkah 1 jika akun belum punya program Coach. */
+  showGuideFirst?: boolean;
 };
 
 const experienceOptions: {
@@ -65,8 +68,9 @@ const goalOptions: { value: CoachGoalType; label: string }[] = [
   { value: "general_fitness", label: "Kebugaran umum" },
 ];
 
-export default function CoachSheet({ open, goal, onClose, onUseRecommendation, placement = "profile" }: CoachSheetProps) {
+export default function CoachSheet({ open, goal, onClose, onUseRecommendation, placement = "profile", showGuideFirst = true }: CoachSheetProps) {
   const [step, setStep] = useState(1);
+  const [showGuide, setShowGuide] = useState(false);
   const [weeklySessionTarget, setWeeklySessionTarget] = useState(3);
   const [goalType, setGoalType] = useState<CoachGoalType>("build_muscle");
   const [focuses, setFocuses] = useState<Exclude<CoachMuscleFocus, "full_body">[]>([]);
@@ -90,10 +94,15 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
   const setupStartedForOpen = useRef(false);
   const appliedForOpen = useRef(false);
   const goalRef = useRef(goal);
+  const showGuideFirstRef = useRef(showGuideFirst);
 
   useEffect(() => {
     goalRef.current = goal;
   }, [goal]);
+
+  useEffect(() => {
+    showGuideFirstRef.current = showGuideFirst;
+  }, [showGuideFirst]);
 
   useEffect(() => {
     if (!open) {
@@ -108,6 +117,7 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
       const currentGoal = goalRef.current;
       trackEvent("Coach Setup Started", { placement, has_existing_program: Boolean(currentGoal?.programIds.length) });
       setStep(1);
+      setShowGuide(showGuideFirstRef.current && !currentGoal?.programIds.length);
       setWeeklySessionTarget(Math.max(1, Math.min(6, currentGoal?.weeklySessionTarget ?? 3)));
       setGoalType(currentGoal?.type ?? "build_muscle");
       const savedFocuses = currentGoal?.focuses?.filter(
@@ -123,17 +133,17 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
   }, [open, placement]);
 
   useEffect(() => {
-    if (!open || viewedSteps.current.has(step)) return;
+    if (!open || showGuide || viewedSteps.current.has(step)) return;
     viewedSteps.current.add(step);
     trackEvent("Coach Setup Step Viewed", { step_number: step });
-  }, [open, step]);
+  }, [open, step, showGuide]);
 
   const setTarget = (value: number) => setWeeklySessionTarget(Math.max(1, Math.min(6, value)));
   const focus = focuses[0] ?? "full_body";
 
   const closeSetup = () => {
     if (!appliedForOpen.current) {
-      trackEvent("Coach Setup Closed", { step_number: step });
+      trackEvent("Coach Setup Closed", { step_number: showGuide ? 0 : step });
     }
     onClose();
   };
@@ -279,13 +289,19 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
         </button>
         <div className="mt-11 flex items-start">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-lime-400">Coach · {step}/4</p>
-            <h2 id="coach-sheet-title" className="mt-1 text-xl font-bold text-gray-100">{step === 2 ? "Pengalaman" : step === 3 ? "Target Latihan" : step === 4 ? "Program Rekomendasi" : "Gunakan Coach"}</h2>
+            <p className="text-xs font-semibold uppercase tracking-wide text-lime-400">{showGuide ? "Coach · Panduan" : `Coach · ${step}/4`}</p>
+            <h2 id="coach-sheet-title" className="mt-1 text-xl font-bold text-gray-100">{showGuide ? "Cara Memakai Coach" : step === 2 ? "Pengalaman" : step === 3 ? "Target Latihan" : step === 4 ? "Program Rekomendasi" : "Gunakan Coach"}</h2>
           </div>
         </div>
 
         <div className="mt-6 min-h-0 flex-1 overflow-y-auto pr-1">
-          {step === 1 && (
+          {showGuide && (
+            <div>
+              <p className="text-sm leading-6 text-gray-300">Coach menyusun program latihan sesuai tujuan, jadwal, dan alat yang kamu punya. Ikuti 4 langkah berikut:</p>
+              <CoachGuideSteps className="mt-5" />
+            </div>
+          )}
+          {!showGuide && step === 1 && (
             <div>
               <label htmlFor="coach-goal-type" className="text-sm font-semibold text-gray-200">Apa tujuan utamamu?</label>
               <div className="relative mt-2">
@@ -419,7 +435,7 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
         </div>
 
         <div className="mt-6">
-          {step < 3 ? <button type="button" onClick={() => setStep((current) => current + 1)} className="w-full rounded-xl bg-lime-400 py-3 text-sm font-bold text-gray-950 hover:bg-lime-300">Lanjutkan</button> : step === 3 ? <button type="button" onClick={() => { setRecommendation(null); setRecommendationError(null); setApplyError(null); setStep(4); }} className="w-full rounded-xl bg-lime-400 py-3 text-sm font-bold text-gray-950 hover:bg-lime-300">Lihat rekomendasi</button> : recommendationError ? <button type="button" onClick={() => setRetryCount((count) => count + 1)} disabled={recommendationLoading || applyingRecommendation} className="w-full rounded-xl bg-lime-400 py-3 text-sm font-bold text-gray-950 hover:bg-lime-300 disabled:bg-gray-700 disabled:text-gray-500">Coba lagi</button> : <button type="button" onClick={useRecommendation} disabled={recommendationLoading || applyingRecommendation || !recommendation || recommendation.programs.every((program) => program.exercises.length === 0)} className="w-full rounded-xl bg-lime-400 py-3 text-sm font-bold text-gray-950 hover:bg-lime-300 disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-500">{applyingRecommendation ? "Menerapkan..." : recommendationLoading ? "Menyusun..." : "Gunakan Program"}</button>}
+          {showGuide ? <button type="button" onClick={() => { trackEvent("Coach Guide Action", { action: "start_setup", source: "coach_sheet" }); setShowGuide(false); }} className="w-full rounded-xl bg-lime-400 py-3 text-sm font-bold text-gray-950 hover:bg-lime-300">Mulai Buat Program</button> : step < 3 ? <button type="button" onClick={() => setStep((current) => current + 1)} className="w-full rounded-xl bg-lime-400 py-3 text-sm font-bold text-gray-950 hover:bg-lime-300">Lanjutkan</button> : step === 3 ? <button type="button" onClick={() => { setRecommendation(null); setRecommendationError(null); setApplyError(null); setStep(4); }} className="w-full rounded-xl bg-lime-400 py-3 text-sm font-bold text-gray-950 hover:bg-lime-300">Lihat rekomendasi</button> : recommendationError ? <button type="button" onClick={() => setRetryCount((count) => count + 1)} disabled={recommendationLoading || applyingRecommendation} className="w-full rounded-xl bg-lime-400 py-3 text-sm font-bold text-gray-950 hover:bg-lime-300 disabled:bg-gray-700 disabled:text-gray-500">Coba lagi</button> : <button type="button" onClick={useRecommendation} disabled={recommendationLoading || applyingRecommendation || !recommendation || recommendation.programs.every((program) => program.exercises.length === 0)} className="w-full rounded-xl bg-lime-400 py-3 text-sm font-bold text-gray-950 hover:bg-lime-300 disabled:cursor-not-allowed disabled:bg-gray-700 disabled:text-gray-500">{applyingRecommendation ? "Menerapkan..." : recommendationLoading ? "Menyusun..." : "Gunakan Program"}</button>}
         </div>
       </section>
       {replaceConfirmOpen && <div className="fixed inset-0 z-[70] flex items-end justify-center bg-gray-950/80 p-4 sm:items-center" role="presentation">

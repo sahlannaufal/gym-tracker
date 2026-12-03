@@ -6,7 +6,11 @@ import { isAdminEmail } from "@/lib/blogPosts";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/useAuth";
 
-type AdSettings = { enabled: boolean; target_urls: string[] };
+type AdSettings = { enabled: boolean; target_urls: string[]; interval_minutes: number };
+
+const DEFAULT_INTERVAL_MINUTES = 5;
+const MIN_INTERVAL_MINUTES = 1;
+const MAX_INTERVAL_MINUTES = 120;
 
 function isValidExternalUrl(value: string): boolean {
   try {
@@ -22,6 +26,7 @@ export default function DashboardAdsPage() {
   const [settings, setSettings] = useState<AdSettings | null>(null);
   const [targetUrls, setTargetUrls] = useState<string[]>([""]);
   const [enabled, setEnabled] = useState(true);
+  const [intervalMinutes, setIntervalMinutes] = useState(String(DEFAULT_INTERVAL_MINUTES));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -37,7 +42,7 @@ export default function DashboardAdsPage() {
     }
     const { data, error: queryError } = await supabase
       .from("app_ad_settings")
-      .select("enabled,target_urls")
+      .select("enabled,target_urls,interval_minutes")
       .eq("id", 1)
       .maybeSingle();
 
@@ -47,8 +52,12 @@ export default function DashboardAdsPage() {
       return;
     }
 
-    const current = data as AdSettings;
+    const current = {
+      ...(data as AdSettings),
+      interval_minutes: (data as Partial<AdSettings>).interval_minutes ?? DEFAULT_INTERVAL_MINUTES,
+    };
     setSettings(current);
+    setIntervalMinutes(String(current.interval_minutes));
     setTargetUrls(current.target_urls.length > 0 ? current.target_urls : [""]);
     setEnabled(current.enabled);
     setError("");
@@ -92,6 +101,12 @@ export default function DashboardAdsPage() {
       return;
     }
     const firstUrl = normalizedUrls[0]!;
+    const nextInterval = Number(intervalMinutes);
+    if (!Number.isInteger(nextInterval) || nextInterval < MIN_INTERVAL_MINUTES || nextInterval > MAX_INTERVAL_MINUTES) {
+      setError(`Jeda harus bilangan bulat ${MIN_INTERVAL_MINUTES}–${MAX_INTERVAL_MINUTES} menit.`);
+      setNotice("");
+      return;
+    }
 
     setSaving(true);
     setError("");
@@ -101,6 +116,7 @@ export default function DashboardAdsPage() {
       .update({
         enabled,
         target_urls: normalizedUrls,
+        interval_minutes: nextInterval,
         // Pertahankan kolom tunggal agar versi aplikasi lama tetap memakai URL pertama.
         target_url: firstUrl,
         updated_at: new Date().toISOString(),
@@ -113,10 +129,10 @@ export default function DashboardAdsPage() {
       return;
     }
 
-    const updatedSettings = { enabled, target_urls: normalizedUrls };
+    const updatedSettings = { enabled, target_urls: normalizedUrls, interval_minutes: nextInterval };
     setSettings(updatedSettings);
     setTargetUrls(updatedSettings.target_urls);
-    setNotice("Daftar tersimpan. Aplikasi akan memakai URL berikutnya pada pengalihan setelahnya.");
+    setNotice("Pengaturan tersimpan. Jeda dan URL baru dipakai saat aplikasi pengguna memeriksa pengaturan berikutnya.");
     setSaving(false);
   }
 
@@ -145,7 +161,7 @@ export default function DashboardAdsPage() {
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-lime-400">Pengaturan aplikasi</p>
         <h1 className="mt-2 text-2xl font-black tracking-tight">Tautan Iklan</h1>
         <p className="mt-2 text-sm leading-6 text-gray-400">
-          Tambahkan setiap URL di kolom tersendiri. Aplikasi membuka URL secara bergantian setiap lima menit untuk akun non-premium. Perubahan disimpan di Supabase tanpa deploy ulang.
+          Tambahkan setiap URL di kolom tersendiri. Aplikasi membuka URL secara bergantian sesuai jeda yang diatur untuk akun non-premium. Perubahan disimpan di Supabase tanpa deploy ulang.
         </p>
       </header>
 
@@ -162,6 +178,23 @@ export default function DashboardAdsPage() {
             <span className="mt-1 block text-xs leading-5 text-gray-500">Jika dimatikan, pengguna tidak akan dialihkan ke tautan promosi.</span>
           </span>
         </label>
+
+        <div>
+          <label htmlFor="ad-interval-minutes" className="block text-sm font-semibold text-gray-200">Jeda antar pengalihan (menit)</label>
+          <input
+            id="ad-interval-minutes"
+            type="number"
+            inputMode="numeric"
+            min={MIN_INTERVAL_MINUTES}
+            max={MAX_INTERVAL_MINUTES}
+            step={1}
+            required
+            value={intervalMinutes}
+            onChange={(event) => setIntervalMinutes(event.target.value)}
+            className="mt-2 w-32 rounded-xl border border-gray-700 bg-gray-950 px-4 py-3 text-sm text-gray-100 outline-none transition focus:border-lime-400 focus:ring-2 focus:ring-lime-400/20"
+          />
+          <p className="mt-2 text-xs leading-5 text-gray-500">Default {DEFAULT_INTERVAL_MINUTES} menit, rentang {MIN_INTERVAL_MINUTES}–{MAX_INTERVAL_MINUTES} menit. Waktu dihitung sejak pengguna membuka aplikasi atau kembali dari tautan iklan.</p>
+        </div>
 
         <div>
           <p className="block text-sm font-semibold text-gray-200">Daftar URL iklan</p>
@@ -208,6 +241,8 @@ export default function DashboardAdsPage() {
         {settings && (
           <div className="rounded-xl border border-gray-800 bg-gray-950/70 p-4 text-xs text-gray-400">
             Status saat tersimpan: <span className={settings.enabled ? "font-semibold text-lime-300" : "font-semibold text-gray-300"}>{settings.enabled ? "Aktif" : "Nonaktif"}</span>
+            <span className="mx-2 text-gray-700">·</span>
+            Jeda: <span className="font-semibold text-gray-200">{settings.interval_minutes} menit</span>
             <ol className="mt-2 list-inside list-decimal space-y-1">
               {settings.target_urls.map((url, index) => (
                 <li key={`${url}-${index}`}>

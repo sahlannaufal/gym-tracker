@@ -6,6 +6,12 @@ import CoachSheet from "./CoachSheet";
 import { useCoachGoal } from "@/lib/useCoachGoal";
 import { useTrainingPrograms } from "@/lib/useTrainingPrograms";
 import { supabase } from "@/lib/supabase/client";
+import {
+  broadcastCoachEntitlementUpdated,
+  COACH_OPEN_SETUP_EVENT,
+  useCoachEntitlement,
+  type CoachOpenSetupDetail,
+} from "@/lib/useCoachEntitlement";
 import type { CoachProgramRecommendation } from "@/lib/coachProgramRecommendation";
 import type { CoachGoal } from "@/lib/types";
 import CoachIcon from "./CoachIcon";
@@ -20,41 +26,37 @@ export default function CoachEntry({ placement = "profile" }: { placement?: "das
   const { goal, saveGoal } = useCoachGoal();
   const { activateCoachPrograms } = useTrainingPrograms();
   const [open, setOpen] = useState(false);
-  const [entitled, setEntitled] = useState(false);
-  const [membershipLoaded, setMembershipLoaded] = useState(false);
+  const { entitled, loaded: membershipLoaded } = useCoachEntitlement();
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [returnOrderId, setReturnOrderId] = useState<string | null>(null);
   const [purchasePlacement, setPurchasePlacement] = useState<"dashboard" | "profile">(placement);
+  // Panduan dilewati jika pengguna baru saja melihatnya di layar sukses pembayaran.
+  const [skipGuide, setSkipGuide] = useState(false);
+  const hasProgram = Boolean(goal?.programIds.length);
 
   const handleCoachActivated = useCallback(() => {
-    setEntitled(true);
-    window.dispatchEvent(new Event("coach-entitlement-updated"));
-    try {
-      window.localStorage.setItem("coach-entitlement-updated", String(Date.now()));
-    } catch {
-      // Pembaruan entitlement tetap berlaku meski storage browser tidak tersedia.
-    }
+    broadcastCoachEntitlementUpdated();
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    async function loadMembership() {
-      if (!supabase) { setMembershipLoaded(true); return; }
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user || !active) { if (active) setMembershipLoaded(true); return; }
-        const { data, error } = await supabase.from("coach_entitlements").select("status,current_period_end").eq("user_id", user.id).maybeSingle();
-        if (error) { if (active) setMembershipLoaded(true); return; }
-        const isActive = data?.status === "active" && (!data.current_period_end || data.current_period_end > new Date().toISOString());
-        if (active) setEntitled(Boolean(isActive));
-        if (active) setMembershipLoaded(true);
-      } catch {
-        if (active) setMembershipLoaded(true);
-      }
-    }
-    void loadMembership();
-    return () => { active = false; };
+  const openSetup = useCallback((options: CoachOpenSetupDetail = {}) => {
+    setSkipGuide(Boolean(options.skipGuide));
+    setOpen(true);
   }, []);
+
+  // Kartu pengingat & popup penawaran sesi membuka setup lewat event/URL ini.
+  useEffect(() => {
+    if (!membershipLoaded || !entitled) return;
+    const handleOpenSetup = (event: Event) => openSetup((event as CustomEvent<CoachOpenSetupDetail>).detail ?? {});
+    window.addEventListener(COACH_OPEN_SETUP_EVENT, handleOpenSetup);
+
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("coach_setup") === "1") {
+      url.searchParams.delete("coach_setup");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      openSetup({ skipGuide: true });
+    }
+    return () => window.removeEventListener(COACH_OPEN_SETUP_EVENT, handleOpenSetup);
+  }, [membershipLoaded, entitled, openSetup]);
 
   useEffect(() => {
     if (!membershipLoaded) return;
@@ -74,6 +76,11 @@ export default function CoachEntry({ placement = "profile" }: { placement?: "das
     setPurchasePlacement(placement);
     setPaywallOpen(true);
   }, [placement]);
+
+  const startSetupAfterPurchase = useCallback(() => {
+    setPaywallOpen(false);
+    openSetup({ skipGuide: true });
+  }, [openSetup]);
 
   async function acceptRecommendation(input: Parameters<typeof saveGoal>[0], recommendation: CoachProgramRecommendation): Promise<void> {
     if (!supabase) throw new Error("Coach memerlukan koneksi akun.");
@@ -122,29 +129,32 @@ export default function CoachEntry({ placement = "profile" }: { placement?: "das
   return (
     <>
       {placement === "dashboard" ? (
-        <button type="button" onClick={() => entitled ? setOpen(true) : openPurchase()} aria-label={entitled ? "Buka Coach saya" : "Lihat Coach Premium"} title={entitled ? "Coach Saya" : "Coach Premium"} className="relative grid h-11 w-11 place-items-center rounded-xl border border-lime-400/30 bg-lime-400/10 text-lime-300 transition-colors hover:border-lime-300/60 hover:bg-lime-400/20 focus:outline-none focus:ring-2 focus:ring-lime-400/50">
+        <button type="button" onClick={() => entitled ? openSetup() : openPurchase()} aria-label={entitled ? "Buka Coach saya" : "Lihat Coach Premium"} title={entitled ? "Coach Saya" : "Coach Premium"} className="relative grid h-11 w-11 place-items-center rounded-xl border border-lime-400/30 bg-lime-400/10 text-lime-300 transition-colors hover:border-lime-300/60 hover:bg-lime-400/20 focus:outline-none focus:ring-2 focus:ring-lime-400/50">
           <CoachIcon id="coach" className="h-6 w-6" />
           <span className={`absolute right-1 top-1 h-1.5 w-1.5 rounded-full ${entitled ? "bg-emerald-400" : "bg-lime-300"}`} />
         </button>
-      ) : <section className="rounded-2xl border border-lime-400/25 bg-gradient-to-r from-gray-900 to-lime-950/40 p-4 shadow-lg shadow-black/10 sm:p-5">
-        <div className="flex items-center gap-3">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-lime-300/20 bg-lime-300/10 text-lime-300">
+      ) : <section className="relative isolate overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br from-[#163d27] to-[#0a6b38] p-4 text-white shadow-lg shadow-black/10 sm:p-5">
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 -right-10 h-36 w-36 rounded-full border border-white/15">
+          <span className="absolute inset-5 rounded-full border border-white/10" />
+        </div>
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-white/20 bg-white/10 text-lime-200">
             <CoachIcon id="coach" className="h-6 w-6" />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-base font-bold text-lime-200 sm:text-lg">Coach Personal</h2>
-            <span className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${entitled ? "bg-emerald-400/10 text-emerald-300" : "bg-gray-800 text-gray-400"}`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${entitled ? "bg-emerald-400" : "bg-gray-500"}`} />
+            <h2 className="truncate text-base font-bold text-white sm:text-lg">Coach Personal</h2>
+            <span className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${entitled ? "bg-emerald-300/15 text-emerald-100" : "bg-lime-300/15 text-lime-100"}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${entitled ? "bg-emerald-300" : "bg-lime-300"}`} />
               {entitled ? "Aktif" : "Nonaktif"}
             </span>
           </div>
-          <button type="button" onClick={() => entitled ? setOpen(true) : openPurchase()} className="shrink-0 rounded-lg bg-lime-400 px-3 py-2 text-xs font-bold text-gray-950 transition-colors hover:bg-lime-300">
-            {entitled ? "Kelola" : "Lihat Coach"}
+          <button type="button" onClick={() => entitled ? openSetup() : openPurchase()} className="shrink-0 rounded-xl border border-lime-200/70 bg-lime-300 px-3.5 py-2.5 text-xs font-extrabold text-[#142019] shadow-sm transition-colors hover:bg-lime-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a6b38]">
+            {entitled ? (hasProgram ? "Kelola" : "Buat Program") : "Lihat Coach"}
           </button>
         </div>
       </section>}
-      {membershipLoaded && <CoachPurchaseFlow open={paywallOpen} onClose={() => setPaywallOpen(false)} onActivated={handleCoachActivated} returnOrderId={returnOrderId} placement={purchasePlacement} />}
-      <CoachSheet open={open} goal={goal as CoachGoal | null} onClose={() => setOpen(false)} onUseRecommendation={acceptRecommendation} placement={placement} />
+      {membershipLoaded && <CoachPurchaseFlow open={paywallOpen} onClose={() => setPaywallOpen(false)} onActivated={handleCoachActivated} onStartSetup={startSetupAfterPurchase} returnOrderId={returnOrderId} placement={purchasePlacement} />}
+      <CoachSheet open={open} goal={goal as CoachGoal | null} onClose={() => setOpen(false)} onUseRecommendation={acceptRecommendation} placement={placement} showGuideFirst={!skipGuide} />
     </>
   );
 }
