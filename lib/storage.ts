@@ -1,3 +1,4 @@
+import { isCoachExerciseCount, isCoachSessionDuration, isCoachSessionPlanMode } from "./coachSessionPlan";
 import { DAY_LABELS, DAY_ORDER, WEEKDAYS } from "./types";
 import type {
   ProgramAssignment,
@@ -80,7 +81,8 @@ function isValidWorkout(value: unknown): value is Workout {
     typeof w.exercise === "string" &&
     w.exercise.trim().length > 0 &&
     typeof w.weight === "number" &&
-    w.weight > 0 &&
+    // 0 kg sah untuk latihan berat badan (push-up, plank, dll.).
+    w.weight >= 0 &&
     typeof w.reps === "number" &&
     w.reps > 0 &&
     typeof w.sets === "number" &&
@@ -407,9 +409,9 @@ function normalizeCoachGoal(value: unknown): CoachGoal | null {
       : raw.focus === "full_body" ? [] : [raw.focus as import("./types").CoachMuscleFocus],
     weeklySessionTarget: raw.weeklySessionTarget,
     sessionDurationMinutes:
-      raw.sessionDurationMinutes === 30 || raw.sessionDurationMinutes === 60
-        ? raw.sessionDurationMinutes
-        : 45,
+      isCoachSessionDuration(raw.sessionDurationMinutes) ? raw.sessionDurationMinutes : 45,
+    sessionPlanMode: isCoachSessionPlanMode(raw.sessionPlanMode) ? raw.sessionPlanMode : undefined,
+    exercisesPerSession: isCoachExerciseCount(raw.exercisesPerSession) ? raw.exercisesPerSession : undefined,
     programId: raw.programId,
     programIds: Array.isArray(raw.programIds)
       ? raw.programIds.filter((item): item is string => typeof item === "string" && item.length > 0)

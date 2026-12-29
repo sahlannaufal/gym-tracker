@@ -16,7 +16,7 @@ export function decideWeeklySessions(input: {
   const confidence = Math.max(0.2, 1 - durationPenalty - beginnerPenalty);
   const reasons = [
     `Target ${requestedSessions} sesi/minggu digunakan sebagai jumlah sesi rekomendasi.`,
-    `Durasi ${input.duration} menit dan pengalaman ${input.experience} memengaruhi jumlah gerakan per sesi, bukan jumlah sesi mingguan.`,
+    `Ukuran sesi dan pengalaman ${input.experience} memengaruhi jumlah gerakan per sesi, bukan jumlah sesi mingguan.`,
   ];
   if (requestedSessions === 7) reasons.push("Rekomendasi membatasi latihan menjadi maksimal 6 hari agar tersedia waktu pemulihan.");
   return { sessions, confidence: Number(confidence.toFixed(2)), reasons };

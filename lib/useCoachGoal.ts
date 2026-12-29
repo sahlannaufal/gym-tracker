@@ -15,7 +15,7 @@ export function useCoachGoal() {
     return () => window.removeEventListener("coach-goal-changed", refresh);
   }, []);
 
-  const saveGoal = useCallback((input: Pick<CoachGoal, "type" | "focus" | "focuses" | "weeklySessionTarget" | "sessionDurationMinutes" | "programId" | "programIds" | "trainingExperience" | "equipmentAccess" | "equipmentIds">) => {
+  const saveGoal = useCallback((input: Pick<CoachGoal, "type" | "focus" | "focuses" | "weeklySessionTarget" | "sessionDurationMinutes" | "sessionPlanMode" | "exercisesPerSession" | "programId" | "programIds" | "trainingExperience" | "equipmentAccess" | "equipmentIds">) => {
     const current = loadCoachGoal();
     const now = new Date().toISOString();
     const next: CoachGoal = {

@@ -45,8 +45,8 @@ function validate(values: FormValues): FormErrors {
   }
 
   const weight = Number(values.weight);
-  if (!values.weight || !Number.isFinite(weight) || weight <= 0) {
-    errors.weight = "Beban harus lebih dari 0 (kg)";
+  if (!values.weight || !Number.isFinite(weight) || weight < 0) {
+    errors.weight = "Isi beban dalam kg (0 jika tanpa beban)";
   }
 
   const reps = Number(values.reps);

@@ -7,8 +7,9 @@ import {
   getCoachProgramRecommendation,
   type CoachProgramRecommendation,
 } from "@/lib/coachProgramRecommendation";
+import { isCoachExerciseCount, isCoachSessionDuration, isCoachSessionPlanMode } from "@/lib/coachSessionPlan";
 import type { ExerciseCatalogItem } from "@/lib/exerciseCatalog";
-import type { CoachEquipmentAccess, CoachEquipmentId, CoachGoalType, CoachMuscleFocus, CoachTrainingExperience } from "@/lib/types";
+import type { CoachEquipmentAccess, CoachEquipmentId, CoachGoalType, CoachMuscleFocus, CoachSessionDuration, CoachSessionPlanMode, CoachTrainingExperience } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +28,9 @@ type AppliedProfile = {
   focus: CoachMuscleFocus;
   focuses: CoachMuscleFocus[];
   weeklySessionTarget: number;
-  sessionDurationMinutes: 30 | 45 | 60;
+  sessionDurationMinutes: CoachSessionDuration;
+  sessionPlanMode?: CoachSessionPlanMode;
+  exercisesPerSession?: number;
   programId: string | null;
   programIds: string[];
   trainingExperience: CoachTrainingExperience;
@@ -58,7 +61,11 @@ function parseProfile(value: unknown, recommendation: CoachProgramRecommendation
     !selectedFocuses.every((item) => typeof item === "string" && item !== "full_body" && focuses.includes(item as CoachMuscleFocus)) ||
     (selectedFocuses.length ? profile.focus !== selectedFocuses[0] : profile.focus !== "full_body") ||
     !Number.isInteger(profile.weeklySessionTarget) || (profile.weeklySessionTarget as number) < 1 || (profile.weeklySessionTarget as number) > 6 ||
-    ![30, 45, 60].includes(profile.sessionDurationMinutes as number) ||
+    !isCoachSessionDuration(profile.sessionDurationMinutes) ||
+    // Opsional agar klien PWA lama yang masih ter-cache tetap diterima.
+    (profile.sessionPlanMode !== undefined && !isCoachSessionPlanMode(profile.sessionPlanMode)) ||
+    (profile.exercisesPerSession !== undefined && !isCoachExerciseCount(profile.exercisesPerSession)) ||
+    (profile.sessionPlanMode === "exercise_count" && profile.exercisesPerSession === undefined) ||
     typeof profile.trainingExperience !== "string" || !experiences.includes(profile.trainingExperience as CoachTrainingExperience) ||
     typeof profile.equipmentAccess !== "string" || !equipmentAccessOptions.includes(profile.equipmentAccess as CoachEquipmentAccess) ||
     !Array.isArray(equipmentIds) || equipmentIds.length > equipmentOptions.length ||
@@ -133,6 +140,8 @@ export async function POST(request: Request) {
       focuses: profile.focuses,
       weeklySessionTarget: profile.weeklySessionTarget,
       sessionDurationMinutes: profile.sessionDurationMinutes,
+      sessionPlanMode: profile.sessionPlanMode,
+      exercisesPerSession: profile.exercisesPerSession,
       trainingExperience: profile.trainingExperience,
       equipmentIds: profile.equipmentIds,
       equipmentAccess: profile.equipmentAccess,
