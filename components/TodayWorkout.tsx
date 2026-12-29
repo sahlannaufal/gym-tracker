@@ -6,11 +6,13 @@ import { useWorkouts } from "@/lib/useWorkouts";
 import { useCoachGoal } from "@/lib/useCoachGoal";
 import { DAY_LABELS } from "@/lib/types";
 import { formatDate, todayLocalISO, weekdayFromISO } from "@/lib/format";
-import type { Workout, WorkoutInput } from "@/lib/types";
+import type { Workout, WorkoutDifficulty, WorkoutInput } from "@/lib/types";
 import ExerciseTutorialModal from "./ExerciseTutorialModal";
+import CoachEvaluationCard from "./CoachEvaluationCard";
 import TemporaryExerciseSwapSheet from "./TemporaryExerciseSwapSheet";
 import { loadExerciseCatalog, type ExerciseCatalogItem } from "@/lib/exerciseCatalog";
 import { formatCoachPrescription, getCoachPrescription, type CoachPrescription } from "@/lib/coachPrescription";
+import { evaluateCoachSession, getExerciseDifficulty } from "@/lib/coachEvaluation";
 import type { WorkoutTrackingContext } from "@/lib/useWorkouts";
 import { trackEvent } from "@/lib/analytics";
 import { useRestTimer } from "@/components/RestTimerProvider";
@@ -35,6 +37,12 @@ type TemporaryExerciseSwap = {
 
 const TEMPORARY_SWAP_STORAGE_KEY = "gym_tracker_coach_temporary_swaps_v1";
 
+const DIFFICULTY_OPTIONS: Array<{ value: WorkoutDifficulty; label: string }> = [
+  { value: "easy", label: "Ringan" },
+  { value: "right", label: "Pas" },
+  { value: "hard", label: "Berat" },
+];
+
 function ExerciseCard({
   name,
   entries,
@@ -51,6 +59,7 @@ function ExerciseCard({
   canTemporarySwap,
   onTemporarySwap,
   prescription,
+  onRate,
 }: {
   name: string;
   entries: Workout[];
@@ -70,7 +79,10 @@ function ExerciseCard({
   canTemporarySwap: boolean;
   onTemporarySwap: () => void;
   prescription: CoachPrescription | null;
+  /** Hanya diisi untuk program Coach. */
+  onRate?: (ids: string[], difficulty: WorkoutDifficulty | null) => void;
 }) {
+  const difficulty = getExerciseDifficulty(entries);
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<SetRow[]>([]);
   const [error, setError] = useState("");
@@ -354,6 +366,26 @@ function ExerciseCard({
             ))}
           </div>
 
+          {/* Selalu tampil (nonaktif sebelum ada set) agar tombol di bawahnya
+              tidak bergeser saat set pertama tersimpan lewat blur. */}
+          {onRate && (
+            <div className="mt-3 flex items-center gap-2" role="group" aria-label={`Tingkat kesulitan ${name}`}>
+              <span className="mr-auto text-xs text-gray-400">Terasa? <span className="text-gray-500">(opsional)</span></span>
+              {DIFFICULTY_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  disabled={entries.length === 0}
+                  aria-pressed={difficulty === option.value}
+                  onClick={() => onRate(entries.map((entry) => entry.id), difficulty === option.value ? null : option.value)}
+                  className={`min-h-10 rounded-lg border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${difficulty === option.value ? "border-lime-400 bg-lime-400/15 text-lime-200" : "border-gray-700 text-gray-300 hover:border-lime-400/50"}`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={addRow}
@@ -387,7 +419,7 @@ export default function TodayWorkout({
 }) {
   const { store, setAssignment, clearAssignment } = useTrainingPrograms();
   const { goal } = useCoachGoal();
-  const { workouts, addWorkout, updateWorkout, removeWorkout } = useWorkouts();
+  const { workouts, addWorkout, updateWorkout, rateWorkouts, removeWorkout } = useWorkouts();
   const { startRestTimer } = useRestTimer();
   const [date, setDate] = useState(() => todayLocalISO());
   const [tutorialExercise, setTutorialExercise] = useState<{ name: string; id?: string } | null>(null);
@@ -399,11 +431,11 @@ export default function TodayWorkout({
 
   // Saran set/repetisi hanya untuk pemula yang memakai program Coach hari ini.
   const todayProgramId = store?.schedule[date]?.programId;
-  const showPrescription = goal?.trainingExperience === "beginner" &&
-    Boolean(todayProgramId && goal.programIds.includes(todayProgramId));
+  const usesCoachProgram = Boolean(todayProgramId && goal?.programIds.includes(todayProgramId));
+  const showPrescription = usesCoachProgram && goal?.trainingExperience === "beginner";
 
   useEffect(() => {
-    if (!showPrescription || catalogById) return;
+    if (!usesCoachProgram || catalogById) return;
     let active = true;
     void loadExerciseCatalog()
       .then((items) => { if (active) setCatalogById(new Map(items.map((item) => [item.id, item]))); })
@@ -411,7 +443,7 @@ export default function TodayWorkout({
         // Tanpa katalog (mis. offline) pencatatan tetap berjalan tanpa saran.
       });
     return () => { active = false; };
-  }, [showPrescription, catalogById]);
+  }, [usesCoachProgram, catalogById]);
 
   useEffect(() => {
     const refreshDate = () => {
@@ -501,16 +533,27 @@ export default function TodayWorkout({
     .filter(([scheduledDate, scheduled]) => scheduledDate <= date && scheduled.programId === programId && coachProgramWasUsed(programId, scheduledDate))
     .map(([scheduledDate]) => scheduledDate)
     .sort((a, b) => b.localeCompare(a))[0];
-  const prescriptionFor = (index: number): CoachPrescription | null => {
-    if (!showPrescription || !goal || !selectedProgram) return null;
+  const catalogItemFor = (index: number): ExerciseCatalogItem | null => {
+    if (!selectedProgram) return null;
     const originalId = selectedProgram.exerciseIds?.[index] ?? null;
     const swap = temporarySwaps[`${date}::${selectedProgram.id}::${index}`];
     const activeId = swap && swap.originalName === programExercises[index] && swap.originalId === originalId
       ? swap.replacementId
       : originalId;
-    const item = activeId ? catalogById?.get(activeId) : undefined;
-    return item ? getCoachPrescription(item, goal.type, goal.trainingExperience) : null;
+    return (activeId && catalogById?.get(activeId)) || null;
   };
+  const prescriptionFor = (index: number): CoachPrescription | null => {
+    const item = showPrescription ? catalogItemFor(index) : null;
+    return item && goal ? getCoachPrescription(item, goal.type, goal.trainingExperience) : null;
+  };
+  const evaluation = goal && selectedIsCoachProgram
+    ? evaluateCoachSession({
+        date,
+        goalType: goal.type,
+        workouts,
+        exercises: exercises.map((name, index) => ({ name, item: catalogItemFor(index) })),
+      })
+    : null;
   const entriesFor = (name: string) =>
     workouts.filter((workout) => workout.exercise === name && workout.date === date);
 
@@ -687,9 +730,14 @@ export default function TodayWorkout({
               )}
               onTemporarySwap={() => setSwapExerciseIndex(index)}
               prescription={prescriptionFor(index)}
+              onRate={selectedIsCoachProgram ? rateWorkouts : undefined}
             />
           ))}
         </ul>
+      )}
+
+      {evaluation && selectedProgram && (
+        <CoachEvaluationCard key={`${date}-${selectedProgram.id}`} evaluation={evaluation} />
       )}
 
       {swapExerciseIndex !== null && selectedProgram && selectedIsCoachProgram && (

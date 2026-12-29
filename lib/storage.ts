@@ -1,5 +1,5 @@
 import { isCoachExerciseCount, isCoachSessionDuration, isCoachSessionPlanMode } from "./coachSessionPlan";
-import { DAY_LABELS, DAY_ORDER, WEEKDAYS } from "./types";
+import { DAY_LABELS, DAY_ORDER, WEEKDAYS, WORKOUT_DIFFICULTIES } from "./types";
 import type {
   ProgramAssignment,
   Routine,
@@ -10,6 +10,7 @@ import type {
   CustomExerciseStore,
   Weekday,
   Workout,
+  WorkoutDifficulty,
   WorkoutInput,
   WorkoutStore,
 } from "./types";
@@ -92,13 +93,20 @@ function isValidWorkout(value: unknown): value is Workout {
   );
 }
 
+/** Nilai kesulitan yang tidak dikenal dibuang tanpa menghilangkan catatannya. */
+function dropInvalidDifficulty(workout: Workout): Workout {
+  const { difficulty, ...rest } = workout;
+  if (difficulty === undefined) return workout;
+  return difficulty === null || WORKOUT_DIFFICULTIES.includes(difficulty) ? workout : rest;
+}
+
 function normalizeStore(value: unknown): WorkoutStore {
   if (typeof value !== "object" || value === null) return EMPTY_STORE;
   const raw = value as Record<string, unknown>;
   if (!Array.isArray(raw.workouts)) return EMPTY_STORE;
   return {
     version: STORE_VERSION,
-    workouts: raw.workouts.filter(isValidWorkout),
+    workouts: raw.workouts.filter(isValidWorkout).map(dropInvalidDifficulty),
   };
 }
 
@@ -148,6 +156,20 @@ export function updateWorkout(
   };
   persist(workouts.map((workout) => (workout.id === id ? updated : workout)));
   return updated;
+}
+
+/** Menyimpan tingkat kesulitan ke semua set satu gerakan sekaligus. */
+export function setWorkoutDifficulty(
+  ids: string[],
+  difficulty: WorkoutDifficulty | null,
+): Workout[] {
+  const targets = new Set(ids);
+  const updatedAt = new Date().toISOString();
+  const workouts = loadWorkouts().map((workout) =>
+    targets.has(workout.id) ? { ...workout, difficulty, updatedAt } : workout,
+  );
+  persist(workouts);
+  return workouts;
 }
 
 export function deleteWorkout(id: string): void {

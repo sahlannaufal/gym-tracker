@@ -111,6 +111,7 @@ type WorkoutRow = {
   reps: number;
   sets: number;
   date: string;
+  difficulty?: Workout["difficulty"];
   created_at: string;
   updated_at: string;
 };
@@ -124,6 +125,9 @@ function toRow(w: Workout, userId: string): WorkoutRow {
     reps: w.reps,
     sets: w.sets,
     date: w.date,
+    // Dikirim hanya bila pernah diisi (null = dikosongkan), sehingga catatan
+    // tanpa nilai tetap tersinkron walau migrasi 0017 belum dijalankan.
+    ...(w.difficulty !== undefined && { difficulty: w.difficulty }),
     created_at: w.createdAt,
     updated_at: w.updatedAt ?? w.createdAt,
   };
@@ -137,6 +141,7 @@ function fromRow(r: WorkoutRow): Workout {
     reps: r.reps,
     sets: r.sets,
     date: r.date,
+    ...(r.difficulty && { difficulty: r.difficulty }),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };

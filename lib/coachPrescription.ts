@@ -3,6 +3,7 @@ import type { CoachGoalType, CoachTrainingExperience } from "./types";
 import { getMovementPattern, isCompoundPattern } from "./coachExercisePool";
 
 export type CoachPrescription = { sets: number; reps: string; restSeconds: number };
+export type CoachRepTarget = { min: number; max: number; unit: "reps" | "seconds" };
 
 const HOLD_EXERCISES = /plank|side bridge/i;
 const COMPOUND_NAMES = /press|squat|deadlift|row|pull-?up|chin-?up|pulldown|lunge|push-?up|dip|step-up/i;
@@ -25,7 +26,17 @@ export function getCoachPrescription(
   goalType: CoachGoalType,
   experience: CoachTrainingExperience,
 ): CoachPrescription | null {
-  if (experience !== "beginner") return null;
+  return experience === "beginner" ? getBasePrescription(item, goalType) : null;
+}
+
+/** Target repetisi dalam angka untuk Penilaian Coach; berlaku di semua tingkat pengalaman. */
+export function getCoachRepTarget(item: ExerciseCatalogItem, goalType: CoachGoalType): CoachRepTarget {
+  const { reps } = getBasePrescription(item, goalType);
+  const [min, max] = (reps.match(/\d+/g) ?? []).map(Number);
+  return { min, max, unit: reps.includes("detik") ? "seconds" : "reps" };
+}
+
+function getBasePrescription(item: ExerciseCatalogItem, goalType: CoachGoalType): CoachPrescription {
   const name = item.sourceName;
   const side = ONE_SIDED.test(name) ? " per sisi" : "";
   if (HOLD_EXERCISES.test(name)) return { sets: 3, reps: `20–30 detik${side}`, restSeconds: 45 };

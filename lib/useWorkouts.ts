@@ -5,10 +5,11 @@ import {
   deleteWorkout,
   loadWorkouts,
   saveWorkout,
+  setWorkoutDifficulty,
   updateWorkout as updateStoredWorkout,
 } from "./storage";
 import { requestSync } from "./sync";
-import type { Workout, WorkoutInput } from "./types";
+import type { Workout, WorkoutDifficulty, WorkoutInput } from "./types";
 import { trackEvent } from "./analytics";
 import { getExerciseCategory, wasRecordedOffline } from "./analyticsHelpers";
 
@@ -78,6 +79,11 @@ export function useWorkouts() {
     [],
   );
 
+  const rateWorkouts = useCallback((ids: string[], difficulty: WorkoutDifficulty | null) => {
+    setWorkouts(setWorkoutDifficulty(ids, difficulty));
+    requestSync();
+  }, []);
+
   const removeWorkout = useCallback((id: string) => {
     const workout = loadWorkouts().find((item) => item.id === id);
     deleteWorkout(id);
@@ -91,5 +97,5 @@ export function useWorkouts() {
     requestSync();
   }, []);
 
-  return { workouts, isLoaded, addWorkout, updateWorkout, removeWorkout };
+  return { workouts, isLoaded, addWorkout, updateWorkout, rateWorkouts, removeWorkout };
 }

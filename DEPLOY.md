@@ -10,7 +10,7 @@ App PWA (Next.js). Data utama di **LocalStorage browser (offline-first)** dengan
 
 ## 0. (Opsional) Siapkan Supabase
 1. Buat project di https://supabase.com → **Project Settings → API**: catat **Project URL** & **anon key** (bukan `service_role`).
-2. Buka **SQL Editor** → jalankan isi `supabase/migrations/*.sql` satu per satu sesuai urutan nomor yang tersedia (saat ini 0001 → 0016). `0006` membuat tabel `blog_posts` + bucket Storage `blog-images`, `0007` men-seed artikel blog, `0008` membuat fondasi Coach, `0009` membatasi penulisan versi program Coach, `0010` menambah ledger pembayaran, `0011` menyelaraskan validasi program, `0012` mengubah entitlement Coach menjadi akses permanen, `0013` menyiapkan pengaturan tautan iklan, dan `0014` mengaktifkan rotasi beberapa URL iklan.
+2. Buka **SQL Editor** → jalankan isi `supabase/migrations/*.sql` satu per satu sesuai urutan nomor yang tersedia (saat ini 0001 → 0017; `0017` menambah tingkat kesulitan latihan dan wajib dijalankan sebelum deploy versi yang memakainya). `0006` membuat tabel `blog_posts` + bucket Storage `blog-images`, `0007` men-seed artikel blog, `0008` membuat fondasi Coach, `0009` membatasi penulisan versi program Coach, `0010` menambah ledger pembayaran, `0011` menyelaraskan validasi program, `0012` mengubah entitlement Coach menjadi akses permanen, `0013` menyiapkan pengaturan tautan iklan, dan `0014` mengaktifkan rotasi beberapa URL iklan.
 3. Setelah `0013_app_ad_settings.sql` dan `0014_app_ad_rotation.sql` dijalankan, admin dapat membuka `/dashboard` → **Tautan Iklan** untuk mengatur daftar URL dan mematikan pengalihan tanpa rebuild/redeploy aplikasi.
 4. **Authentication → Providers → Email**: untuk MVP boleh matikan "Confirm email".
 5. Di VPS, buat file `.env` di folder project:

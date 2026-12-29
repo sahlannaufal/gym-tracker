@@ -1,3 +1,6 @@
+export const WORKOUT_DIFFICULTIES = ["easy", "right", "hard"] as const;
+export type WorkoutDifficulty = (typeof WORKOUT_DIFFICULTIES)[number];
+
 export interface Workout {
   id: string;
   exercise: string;
@@ -5,6 +8,8 @@ export interface Workout {
   reps: number;
   sets: number;
   date: string;
+  /** Opsional. `null` berarti pernah diisi lalu dikosongkan. */
+  difficulty?: WorkoutDifficulty | null;
   createdAt: string;
   updatedAt?: string;
 }
