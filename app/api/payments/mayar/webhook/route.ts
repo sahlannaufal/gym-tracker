@@ -66,7 +66,8 @@ export async function POST(request: Request) {
     const { data: candidate, error } = await admin
       .from("coach_payment_orders")
       .select("id,user_id,provider_invoice_id,provider_transaction_id,amount_idr,status")
-      .eq("status", "pending")
+      // Webhook dapat tiba setelah invoice berakhir; pembayarannya tetap sah.
+      .in("status", ["pending", "expired"])
       .eq(column, value)
       .maybeSingle();
     if (error) return NextResponse.json({ error: "order_lookup_failed" }, { status: 503 });

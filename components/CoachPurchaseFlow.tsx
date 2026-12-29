@@ -19,6 +19,7 @@ type CoachPurchaseFlowProps = {
 
 type PurchaseStep = "offer" | "checkout";
 const COACH_REGULAR_PRICE_IDR = 95_000;
+const INACTIVE_INVOICE_MESSAGE = "Invoice sudah tidak aktif. Jika kamu sudah membayar, jangan bayar lagi; periksa statusnya beberapa menit lagi. Jika belum, tutup lalu mulai transaksi baru.";
 const COACH_OFFER_VERSION = "personal_trainer_v3";
 
 type PurchaseConfig = {
@@ -178,6 +179,15 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, onStartS
         body: JSON.stringify({ name, mobile }),
       });
       const result = await response.json() as { error?: string; orderId?: string; checkoutUrl?: string };
+      if (result.error === "already_paid" && result.orderId) {
+        // Order sebelumnya ternyata lunas: aktifkan, jangan membuat tagihan baru.
+        setOrderId(result.orderId);
+        setOrderStatus("paid");
+        trackPurchaseCompleted(result.orderId);
+        setStatusMessage("Pembayaran berhasil. Coach Personal aktif selamanya.");
+        onActivatedRef.current?.();
+        return;
+      }
       if (!response.ok || !result.orderId || !result.checkoutUrl) {
         throw new Error(result.error === "invalid_customer" ? "Periksa nama dan nomor ponsel." : "Invoice belum dapat dibuat. Coba lagi.");
       }
@@ -233,7 +243,7 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, onStartS
         setStatusMessage("");
       }
       if (result.order.status === "expired" || result.order.status === "failed") {
-        setMessage("Invoice tidak lagi aktif. Tutup lalu mulai transaksi baru.");
+        setMessage(INACTIVE_INVOICE_MESSAGE);
       }
     } catch (error) {
       trackEvent("Coach Payment Status Checked", {
@@ -289,7 +299,7 @@ export default function CoachPurchaseFlow({ open, onClose, onActivated, onStartS
               check_source: "payment_return",
             });
             setStatusMessage("");
-            setMessage("Invoice tidak lagi aktif. Tutup lalu mulai transaksi baru.");
+            setMessage(INACTIVE_INVOICE_MESSAGE);
             return;
           }
           setStatusMessage(attempt < 4
