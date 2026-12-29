@@ -6,11 +6,24 @@ import type {
   CoachGoal,
   CoachGoalType,
   CoachMuscleFocus,
+  CoachSessionDuration,
+  CoachSessionPlanMode,
   CoachTrainingExperience,
 } from "@/lib/types";
 import type { CoachProgramRecommendation } from "@/lib/coachProgramRecommendation";
 import { getCoachExerciseAlternatives } from "@/lib/coachProgramRecommendation";
 import { loadExerciseCatalog, type ExerciseCatalogItem } from "@/lib/exerciseCatalog";
+import {
+  BEGINNER_EXERCISE_ADVICE_LIMIT,
+  COACH_SESSION_DURATIONS,
+  DEFAULT_COACH_EXERCISES,
+  MAX_COACH_EXERCISES,
+  MIN_COACH_EXERCISES,
+  clampCoachExerciseCount,
+  estimateSessionMinutes,
+  resolveExerciseCount,
+} from "@/lib/coachSessionPlan";
+import { formatCoachPrescription, getCoachPrescription } from "@/lib/coachPrescription";
 import { supabase } from "@/lib/supabase/client";
 import CoachIcon from "./CoachIcon";
 import CoachEquipmentScene from "./CoachEquipmentScene";
@@ -26,6 +39,8 @@ type CoachSetup = Pick<
   | "focuses"
   | "weeklySessionTarget"
   | "sessionDurationMinutes"
+  | "sessionPlanMode"
+  | "exercisesPerSession"
   | "programId"
   | "programIds"
   | "trainingExperience"
@@ -74,7 +89,9 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
   const [weeklySessionTarget, setWeeklySessionTarget] = useState(3);
   const [goalType, setGoalType] = useState<CoachGoalType>("build_muscle");
   const [focuses, setFocuses] = useState<Exclude<CoachMuscleFocus, "full_body">[]>([]);
-  const [sessionDurationMinutes, setSessionDurationMinutes] = useState<30 | 45 | 60>(45);
+  const [sessionDurationMinutes, setSessionDurationMinutes] = useState<CoachSessionDuration>(45);
+  const [sessionPlanMode, setSessionPlanMode] = useState<CoachSessionPlanMode>("duration");
+  const [exercisesPerSession, setExercisesPerSession] = useState(DEFAULT_COACH_EXERCISES);
   const [trainingExperience, setTrainingExperience] = useState<CoachTrainingExperience>("beginner");
   const [equipmentIds, setEquipmentIds] = useState<CoachEquipmentId[]>(["dumbbells", "barbell", "bench", "cable_machine", "machines", "bodyweight"]);
   const [trainingLocation, setTrainingLocation] = useState<"gym" | "home">("gym");
@@ -125,6 +142,8 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
       );
       setFocuses(savedFocuses ?? (currentGoal?.focus && currentGoal.focus !== "full_body" ? [currentGoal.focus] : []));
       setSessionDurationMinutes(currentGoal?.sessionDurationMinutes ?? 45);
+      setSessionPlanMode(currentGoal?.sessionPlanMode ?? "duration");
+      setExercisesPerSession(currentGoal?.exercisesPerSession ?? DEFAULT_COACH_EXERCISES);
       setTrainingExperience(currentGoal?.trainingExperience ?? "beginner");
       setEquipmentIds(currentGoal?.equipmentIds ?? ["dumbbells", "barbell", "bench", "cable_machine", "machines", "bodyweight"]);
       setTrainingLocation(currentGoal?.equipmentAccess === "home_gym" || currentGoal?.equipmentAccess === "bodyweight" ? "home" : "gym");
@@ -140,6 +159,11 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
 
   const setTarget = (value: number) => setWeeklySessionTarget(Math.max(1, Math.min(6, value)));
   const focus = focuses[0] ?? "full_body";
+  const plannedExercises = resolveExerciseCount({ sessionPlanMode, exercisesPerSession, sessionDurationMinutes, trainingExperience });
+  const plannedMinutes = sessionPlanMode === "duration" ? sessionDurationMinutes : estimateSessionMinutes(exercisesPerSession);
+  const shortestSession = recommendation?.programs.length
+    ? Math.min(...recommendation.programs.map((program) => program.exercises.length))
+    : 0;
 
   const closeSetup = () => {
     if (!appliedForOpen.current) {
@@ -181,6 +205,8 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
             focuses,
             weeklySessionTarget,
             sessionDurationMinutes,
+            sessionPlanMode,
+            exercisesPerSession,
             trainingExperience,
             equipmentIds,
             variation,
@@ -219,7 +245,7 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
     };
   }, [
     open, step, retryCount, goalType, focuses, weeklySessionTarget,
-    sessionDurationMinutes, trainingExperience, equipmentIds, trainingLocation,
+    sessionDurationMinutes, sessionPlanMode, exercisesPerSession, trainingExperience, equipmentIds, trainingLocation,
     variation,
   ]);
 
@@ -246,6 +272,8 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
         focuses,
         weeklySessionTarget,
         sessionDurationMinutes,
+        sessionPlanMode,
+        exercisesPerSession,
         programId: null,
         programIds: [],
         trainingExperience,
@@ -341,10 +369,26 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
                 </div>
               </fieldset>
               <fieldset>
-                <legend className="text-sm font-semibold text-gray-200">Durasi latihan ideal</legend>
-                <div className="mt-2 grid grid-cols-3 gap-2">
-                  {([30, 45, 60] as const).map((duration) => <button key={duration} type="button" onClick={() => setSessionDurationMinutes(duration)} className={`rounded-xl border px-3 py-3 text-sm font-semibold ${sessionDurationMinutes === duration ? "border-lime-400 bg-lime-400 text-gray-950" : "border-gray-700 bg-gray-950 text-gray-300 hover:border-gray-500"}`}>{duration}+ mnt</button>)}
+                <legend className="text-sm font-semibold text-gray-200">Atur sesi berdasarkan</legend>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {([["duration", "Durasi latihan"], ["exercise_count", "Jumlah gerakan"]] as const).map(([mode, label]) => <button key={mode} type="button" aria-pressed={sessionPlanMode === mode} onClick={() => setSessionPlanMode(mode)} className={`rounded-xl border px-3 py-3 text-sm font-semibold transition-colors ${sessionPlanMode === mode ? "border-lime-400 bg-lime-400/10 text-lime-200" : "border-gray-700 bg-gray-950 text-gray-300 hover:border-gray-500"}`}>{label}</button>)}
                 </div>
+                {sessionPlanMode === "duration" ? (
+                  <div className="relative mt-3">
+                    <select aria-label="Durasi latihan per sesi" value={sessionDurationMinutes} onChange={(event) => setSessionDurationMinutes(Number(event.target.value) as CoachSessionDuration)} className="w-full appearance-none rounded-xl border border-gray-700 bg-gray-950 px-3 py-3 pr-10 text-sm font-semibold text-gray-200 outline-none transition-colors focus:border-lime-400 focus:ring-2 focus:ring-lime-400/20">
+                      {COACH_SESSION_DURATIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                    <svg className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex w-full items-center justify-between rounded-xl border border-gray-700 bg-gray-950 p-1.5">
+                    <button type="button" onClick={() => setExercisesPerSession((current) => clampCoachExerciseCount(current - 1))} disabled={exercisesPerSession <= MIN_COACH_EXERCISES} className="grid h-10 w-10 place-items-center rounded-lg text-xl text-gray-300 hover:bg-gray-800 disabled:text-gray-700" aria-label="Kurangi jumlah gerakan">−</button>
+                    <p className="text-sm text-gray-400" aria-live="polite"><span className="text-lg font-bold text-gray-100">{exercisesPerSession}</span> gerakan</p>
+                    <button type="button" onClick={() => setExercisesPerSession((current) => clampCoachExerciseCount(current + 1))} disabled={exercisesPerSession >= MAX_COACH_EXERCISES} className="grid h-10 w-10 place-items-center rounded-lg text-xl text-gray-300 hover:bg-gray-800 disabled:text-gray-700" aria-label="Tambah jumlah gerakan">+</button>
+                  </div>
+                )}
+                <p className="mt-2 text-xs text-gray-500">{sessionPlanMode === "duration" ? `Sekitar ${plannedExercises} gerakan per sesi` : `Perkiraan ${plannedMinutes} menit per sesi`}</p>
+                {sessionPlanMode === "exercise_count" && trainingExperience === "beginner" && exercisesPerSession > BEGINNER_EXERCISE_ADVICE_LIMIT && <p className="mt-2 rounded-lg bg-amber-400/10 p-3 text-xs leading-5 text-amber-100">Untuk pemula, 4–{BEGINNER_EXERCISE_ADVICE_LIMIT} gerakan biasanya sudah cukup. Kamu tetap bisa memakai {exercisesPerSession} gerakan.</p>}
               </fieldset>
               <fieldset>
                 <legend className="text-sm font-semibold text-gray-200">Lokasi latihan</legend>
@@ -380,8 +424,10 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
                     Generate ulang
                   </button>
                 </div>
-                <p className="mt-1 text-sm text-gray-400">{recommendation.programs.length} sesi/minggu · {sessionDurationMinutes} menit/sesi</p>
+                <p className="mt-1 text-sm text-gray-400">{recommendation.programs.length} sesi/minggu · {plannedExercises} gerakan/sesi · ±{plannedMinutes} menit</p>
               </div>
+              {shortestSession > 0 && shortestSession < recommendation.exercisesPerSession && <p className="rounded-lg bg-amber-400/10 p-3 text-sm text-amber-100">Ada sesi yang hanya berisi {shortestSession} dari {recommendation.exercisesPerSession} gerakan karena pilihan alatmu terbatas. Tambah alat di langkah sebelumnya untuk melengkapinya.</p>}
+              {trainingExperience === "beginner" && <p className="text-xs leading-5 text-gray-400">Saran set dan repetisi bersifat umum. Pilih beban yang masih menyisakan sekitar 2 repetisi sebelum tidak kuat.</p>}
               <div className="mt-4 space-y-3">
                 {recommendation.programs.map((program, programIndex) => (
                   <section key={`${program.name}-${programIndex}`} className="rounded-xl bg-gray-950 p-3">
@@ -394,6 +440,8 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
                         const alternatives = exerciseId
                           ? getCoachExerciseAlternatives(exerciseCatalog, exerciseId, equipmentIds, equipmentIds.length === 0 ? "bodyweight" : equipmentIds.every((item) => item === "bodyweight") ? "bodyweight" : trainingLocation === "home" ? "home_gym" : equipmentIds.includes("machines") ? "full_gym" : "limited_gym", selectedElsewhere)
                           : [];
+                        const catalogItem = exerciseCatalog.find((item) => item.id === exerciseId);
+                        const prescription = catalogItem ? getCoachPrescription(catalogItem, goalType, trainingExperience) : null;
                         return (
                           <li key={`${exerciseId ?? exercise}-${index}`} className="rounded-lg border border-gray-800 px-3 py-2.5">
                             <div className="flex items-center justify-between gap-3">
@@ -405,6 +453,7 @@ export default function CoachSheet({ open, goal, onClose, onUseRecommendation, p
                               </div>
                               <button type="button" onClick={() => setOpenSwapKey((current) => current === swapKey ? null : swapKey)} aria-expanded={openSwapKey === swapKey} className="shrink-0 text-xs font-semibold text-lime-300 hover:text-lime-200">Ganti</button>
                             </div>
+                            {prescription && <p className="mt-1 pl-5 text-xs text-gray-500">{formatCoachPrescription(prescription)}</p>}
                             {openSwapKey === swapKey && <div className="mt-2 border-t border-gray-800 pt-2">
                               {!exerciseCatalogLoaded ? <p className="text-xs text-gray-500">Memuat pilihan gerakan...</p> : alternatives.length ? <div className="space-y-1.5">
                                 <p className="mb-2 text-xs text-gray-500">Otot utama: {exerciseCatalog.find((item) => item.id === exerciseId)?.target}</p>

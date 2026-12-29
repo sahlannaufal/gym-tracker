@@ -9,7 +9,8 @@ import { formatDate, todayLocalISO, weekdayFromISO } from "@/lib/format";
 import type { Workout, WorkoutInput } from "@/lib/types";
 import ExerciseTutorialModal from "./ExerciseTutorialModal";
 import TemporaryExerciseSwapSheet from "./TemporaryExerciseSwapSheet";
-import type { ExerciseCatalogItem } from "@/lib/exerciseCatalog";
+import { loadExerciseCatalog, type ExerciseCatalogItem } from "@/lib/exerciseCatalog";
+import { formatCoachPrescription, getCoachPrescription, type CoachPrescription } from "@/lib/coachPrescription";
 import type { WorkoutTrackingContext } from "@/lib/useWorkouts";
 import { trackEvent } from "@/lib/analytics";
 import { useRestTimer } from "@/components/RestTimerProvider";
@@ -49,6 +50,7 @@ function ExerciseCard({
   isTemporarySwap,
   canTemporarySwap,
   onTemporarySwap,
+  prescription,
 }: {
   name: string;
   entries: Workout[];
@@ -67,6 +69,7 @@ function ExerciseCard({
   isTemporarySwap: boolean;
   canTemporarySwap: boolean;
   onTemporarySwap: () => void;
+  prescription: CoachPrescription | null;
 }) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<SetRow[]>([]);
@@ -107,9 +110,11 @@ function ExerciseCard({
     return {
       weight,
       reps,
+      // Kolom kosong bukan 0: Number("") bernilai 0, jadi harus dicek terpisah.
       valid:
+        row.weight.trim() !== "" &&
         Number.isFinite(weight) &&
-        weight > 0 &&
+        weight >= 0 &&
         Number.isInteger(reps) &&
         reps > 0,
     };
@@ -118,7 +123,7 @@ function ExerciseCard({
   const persistRow = (row: SetRow): Workout | null => {
     const values = valuesFor(row);
     if (!values.valid) {
-      setError("Beban dan repetisi harus lebih dari 0.");
+      setError("Isi beban (0 jika tanpa beban) dan repetisi lebih dari 0.");
       return null;
     }
 
@@ -284,8 +289,19 @@ function ExerciseCard({
         </button>
       </div>
 
+      {prescription && (
+        <p className="mt-1.5 text-xs text-gray-400">
+          Saran: <span className="font-semibold text-lime-200">{formatCoachPrescription(prescription)}</span> · istirahat {prescription.restSeconds} detik
+        </p>
+      )}
+
       {open && (
         <div className="mt-4 border-t border-gray-800 pt-4">
+          {prescription && (
+            <p className="mb-3 text-xs leading-5 text-gray-500">
+              Pilih beban yang masih menyisakan sekitar 2 repetisi sebelum tidak kuat.
+            </p>
+          )}
           <div className="grid grid-cols-[2.5rem_1fr_1fr_2rem] items-center gap-2 text-xs font-medium uppercase tracking-wide text-gray-500">
             <span>Set</span>
             <span>Kg</span>
@@ -305,7 +321,7 @@ function ExerciseCard({
                 <input
                   type="number"
                   inputMode="decimal"
-                  min="0.1"
+                  min="0"
                   step="0.1"
                   value={row.weight}
                   onChange={(event) => updateRow(row.key, "weight", event.target.value)}
@@ -378,7 +394,24 @@ export default function TodayWorkout({
   const [temporarySwaps, setTemporarySwaps] = useState<Record<string, TemporaryExerciseSwap>>({});
   const [temporarySwapStorageReady, setTemporarySwapStorageReady] = useState(false);
   const [swapExerciseIndex, setSwapExerciseIndex] = useState<number | null>(null);
+  const [catalogById, setCatalogById] = useState<Map<string, ExerciseCatalogItem> | null>(null);
   const coachWorkoutEvents = useRef(new Set<string>());
+
+  // Saran set/repetisi hanya untuk pemula yang memakai program Coach hari ini.
+  const todayProgramId = store?.schedule[date]?.programId;
+  const showPrescription = goal?.trainingExperience === "beginner" &&
+    Boolean(todayProgramId && goal.programIds.includes(todayProgramId));
+
+  useEffect(() => {
+    if (!showPrescription || catalogById) return;
+    let active = true;
+    void loadExerciseCatalog()
+      .then((items) => { if (active) setCatalogById(new Map(items.map((item) => [item.id, item]))); })
+      .catch(() => {
+        // Tanpa katalog (mis. offline) pencatatan tetap berjalan tanpa saran.
+      });
+    return () => { active = false; };
+  }, [showPrescription, catalogById]);
 
   useEffect(() => {
     const refreshDate = () => {
@@ -468,6 +501,16 @@ export default function TodayWorkout({
     .filter(([scheduledDate, scheduled]) => scheduledDate <= date && scheduled.programId === programId && coachProgramWasUsed(programId, scheduledDate))
     .map(([scheduledDate]) => scheduledDate)
     .sort((a, b) => b.localeCompare(a))[0];
+  const prescriptionFor = (index: number): CoachPrescription | null => {
+    if (!showPrescription || !goal || !selectedProgram) return null;
+    const originalId = selectedProgram.exerciseIds?.[index] ?? null;
+    const swap = temporarySwaps[`${date}::${selectedProgram.id}::${index}`];
+    const activeId = swap && swap.originalName === programExercises[index] && swap.originalId === originalId
+      ? swap.replacementId
+      : originalId;
+    const item = activeId ? catalogById?.get(activeId) : undefined;
+    return item ? getCoachPrescription(item, goal.type, goal.trainingExperience) : null;
+  };
   const entriesFor = (name: string) =>
     workouts.filter((workout) => workout.exercise === name && workout.date === date);
 
@@ -643,6 +686,7 @@ export default function TodayWorkout({
                 (workout.exercise === programExercises[index] || workout.exercise === name),
               )}
               onTemporarySwap={() => setSwapExerciseIndex(index)}
+              prescription={prescriptionFor(index)}
             />
           ))}
         </ul>

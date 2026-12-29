@@ -3,11 +3,14 @@ import { join } from "node:path";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getCoachProgramRecommendation } from "@/lib/coachProgramRecommendation";
+import { isCoachExerciseCount, isCoachSessionDuration, isCoachSessionPlanMode } from "@/lib/coachSessionPlan";
 import type { ExerciseCatalogItem } from "@/lib/exerciseCatalog";
 import type {
   CoachEquipmentId,
   CoachGoalType,
   CoachMuscleFocus,
+  CoachSessionDuration,
+  CoachSessionPlanMode,
   CoachTrainingExperience,
 } from "@/lib/types";
 
@@ -25,7 +28,9 @@ type ProgramRequest = {
   goalType: CoachGoalType;
   focuses: Exclude<CoachMuscleFocus, "full_body">[];
   weeklySessionTarget: number;
-  sessionDurationMinutes: 30 | 45 | 60;
+  sessionDurationMinutes: CoachSessionDuration;
+  sessionPlanMode?: CoachSessionPlanMode;
+  exercisesPerSession?: number;
   trainingExperience: CoachTrainingExperience;
   equipmentIds: CoachEquipmentId[];
   variation: number;
@@ -45,6 +50,8 @@ function parseProgramRequest(value: unknown): ProgramRequest | null {
     focuses,
     weeklySessionTarget,
     sessionDurationMinutes,
+    sessionPlanMode,
+    exercisesPerSession,
     trainingExperience,
     equipmentIds,
     variation,
@@ -57,7 +64,11 @@ function parseProgramRequest(value: unknown): ProgramRequest | null {
     new Set(focuses).size !== focuses.length ||
     !focuses.every((focus) => typeof focus === "string" && muscleFocuses.includes(focus as Exclude<CoachMuscleFocus, "full_body">)) ||
     !Number.isInteger(weeklySessionTarget) || (weeklySessionTarget as number) < 1 || (weeklySessionTarget as number) > 6 ||
-    ![30, 45, 60].includes(sessionDurationMinutes as number) ||
+    !isCoachSessionDuration(sessionDurationMinutes) ||
+    // Opsional agar klien PWA lama yang masih ter-cache tetap diterima.
+    (sessionPlanMode !== undefined && !isCoachSessionPlanMode(sessionPlanMode)) ||
+    (exercisesPerSession !== undefined && !isCoachExerciseCount(exercisesPerSession)) ||
+    (sessionPlanMode === "exercise_count" && exercisesPerSession === undefined) ||
     typeof trainingExperience !== "string" || !experiences.includes(trainingExperience as CoachTrainingExperience) ||
     !Array.isArray(equipmentIds) || equipmentIds.length > equipmentOptions.length ||
     !equipmentIds.every((id) => typeof id === "string" && equipmentOptions.includes(id as CoachEquipmentId)) ||
@@ -69,7 +80,9 @@ function parseProgramRequest(value: unknown): ProgramRequest | null {
     goalType: goalType as CoachGoalType,
     focuses: focuses as ProgramRequest["focuses"],
     weeklySessionTarget: weeklySessionTarget as number,
-    sessionDurationMinutes: sessionDurationMinutes as ProgramRequest["sessionDurationMinutes"],
+    sessionDurationMinutes,
+    sessionPlanMode,
+    exercisesPerSession,
     trainingExperience: trainingExperience as CoachTrainingExperience,
     equipmentIds: equipmentIds as CoachEquipmentId[],
     variation: (variation as number | undefined) ?? 0,
@@ -141,6 +154,8 @@ export async function POST(request: Request) {
       focuses: input.focuses,
       weeklySessionTarget: input.weeklySessionTarget,
       sessionDurationMinutes: input.sessionDurationMinutes,
+      sessionPlanMode: input.sessionPlanMode,
+      exercisesPerSession: input.exercisesPerSession,
       trainingExperience: input.trainingExperience,
       equipmentIds: input.equipmentIds,
       variation: input.variation,

@@ -91,6 +91,8 @@ export interface BodyMeasurement {
 
 export type CoachGoalType = "build_muscle" | "lose_fat" | "build_strength" | "general_fitness";
 export type CoachTrainingExperience = "beginner" | "intermediate" | "advanced";
+export type CoachSessionDuration = 30 | 45 | 60 | 90 | 120;
+export type CoachSessionPlanMode = "duration" | "exercise_count";
 export type CoachEquipmentAccess = "full_gym" | "limited_gym" | "home_gym" | "bodyweight";
 export type CoachMuscleFocus = "full_body" | "chest" | "back" | "shoulders" | "arms" | "core" | "legs";
 
@@ -104,7 +106,10 @@ export interface CoachGoal {
   /** Nol priority berarti program seimbang/full body; dipertahankan terpisah dari legacy focus. */
   focuses?: CoachMuscleFocus[];
   weeklySessionTarget: number;
-  sessionDurationMinutes: 30 | 45 | 60;
+  sessionDurationMinutes: CoachSessionDuration;
+  /** Dasar ukuran sesi; data lama tanpa field ini memakai durasi. */
+  sessionPlanMode?: CoachSessionPlanMode;
+  exercisesPerSession?: number;
   // programId dipertahankan untuk migrasi goal Coach versi awal.
   programId: string | null;
   programIds: string[];

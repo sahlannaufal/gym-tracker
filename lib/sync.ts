@@ -93,6 +93,16 @@ export function setSyncUser(id: string | null): void {
   if (changed) setStatus({ state: isSyncConfigured() ? "idle" : "unconfigured" });
 }
 
+/**
+ * Supabase mengembalikan "+00:00" sedangkan client menulis "Z", sehingga
+ * timestamp harus dibandingkan sebagai waktu, bukan sebagai teks.
+ */
+function isNewer(a: string, b: string): boolean {
+  const timeA = Date.parse(a);
+  const timeB = Date.parse(b);
+  return Number.isNaN(timeA) || Number.isNaN(timeB) ? a > b : timeA > timeB;
+}
+
 type WorkoutRow = {
   id: string;
   user_id: string;
@@ -347,11 +357,12 @@ export async function syncAll(userId: string): Promise<void> {
       if (!s) {
         merged.set(w.id, w);
         toUpsert.push(w);
-      } else if (wUpdated > s.updated_at) {
+      } else if (isNewer(wUpdated, s.updated_at)) {
         merged.set(w.id, w);
         toUpsert.push(w);
       } else {
-        merged.set(w.id, fromRow(s));
+        // Versi sama: pertahankan objek lokal agar format timestamp stabil.
+        merged.set(w.id, isNewer(s.updated_at, wUpdated) ? fromRow(s) : w);
       }
       serverMap.delete(w.id);
     }
@@ -369,7 +380,8 @@ export async function syncAll(userId: string): Promise<void> {
     }
 
     // Jangan timpa LocalStorage dengan snapshot basi: baca ulang state &
-    // tombstone terbaru. Item yang disimpan selama sync dipertahankan; item
+    // tombstone terbaru. Item yang disimpan atau diedit selama sync
+    // dipertahankan (requestSync dari edit itu mengunggahnya kemudian); item
     // yang dihapus selama sync (tombstone baru belum diproses) dibuang dari
     // hasil merge agar tidak tertulis kembali (dan tidak ter-upload ulang).
     const latestLocal = loadWorkouts(userId);
@@ -378,7 +390,9 @@ export async function syncAll(userId: string): Promise<void> {
       if (latestPending.has(id)) merged.delete(id);
     }
     for (const w of latestLocal) {
-      if (!merged.has(w.id) && !latestPending.has(w.id)) {
+      if (latestPending.has(w.id)) continue;
+      const current = merged.get(w.id);
+      if (!current || isNewer(w.updatedAt ?? w.createdAt, current.updatedAt ?? current.createdAt)) {
         merged.set(w.id, w);
       }
     }
@@ -406,7 +420,7 @@ export async function syncAll(userId: string): Promise<void> {
     const localUpdatedAt = localPrograms.updatedAt;
     const localIsNewer =
       !!localUpdatedAt &&
-      (!serverUpdatedAt || localUpdatedAt > serverUpdatedAt);
+      (!serverUpdatedAt || isNewer(localUpdatedAt, serverUpdatedAt));
 
     if (localHasSnapshot && (!serverHasSnapshot || localIsNewer)) {
       const { error: routineErr } = await supabase.from("routine").upsert({
@@ -438,7 +452,7 @@ export async function syncAll(userId: string): Promise<void> {
     const localGoal = loadCoachGoal(userId);
     const serverGoal = coachRow?.goal as CoachGoal | undefined;
     const serverGoalUpdatedAt = coachRow?.updated_at as string | undefined;
-    if (localGoal && (!serverGoalUpdatedAt || localGoal.updatedAt > serverGoalUpdatedAt)) {
+    if (localGoal && (!serverGoalUpdatedAt || isNewer(localGoal.updatedAt, serverGoalUpdatedAt))) {
       const { error: coachUpsertError } = await supabase.from("coach_goals").upsert({
         user_id: userId,
         goal: localGoal,
@@ -466,7 +480,7 @@ export async function syncAll(userId: string): Promise<void> {
     const localCustomHasSnapshot = localCustomStore.exercises.length > 0 || Boolean(localCustomStore.updatedAt);
     const localCustomIsNewer =
       localCustomHasSnapshot &&
-      (!serverCustomUpdatedAt || (!!localCustomStore.updatedAt && localCustomStore.updatedAt > serverCustomUpdatedAt));
+      (!serverCustomUpdatedAt || (!!localCustomStore.updatedAt && isNewer(localCustomStore.updatedAt, serverCustomUpdatedAt)));
     if (localCustomIsNewer) {
       const { error: customUpsertError } = await supabase.from("custom_exercise_libraries").upsert({
         user_id: userId,
@@ -515,11 +529,14 @@ export async function syncAll(userId: string): Promise<void> {
     for (const localItem of loadBodyMeasurements(userId)) {
       if (bodyPending.has(localItem.id)) continue;
       const serverItem = bodyServerMap.get(localItem.id);
-      if (!serverItem || localItem.updatedAt > serverItem.updated_at) {
+      if (!serverItem || isNewer(localItem.updatedAt, serverItem.updated_at)) {
         bodyMerged.set(localItem.id, localItem);
         bodyUpserts.push(localItem);
       } else {
-        bodyMerged.set(localItem.id, bodyMeasurementFromRow(serverItem));
+        bodyMerged.set(
+          localItem.id,
+          isNewer(serverItem.updated_at, localItem.updatedAt) ? bodyMeasurementFromRow(serverItem) : localItem,
+        );
       }
       bodyServerMap.delete(localItem.id);
     }
@@ -541,7 +558,9 @@ export async function syncAll(userId: string): Promise<void> {
       if (latestBodyPending.has(id)) bodyMerged.delete(id);
     }
     for (const item of loadBodyMeasurements(userId)) {
-      if (!bodyMerged.has(item.id) && !latestBodyPending.has(item.id)) {
+      if (latestBodyPending.has(item.id)) continue;
+      const current = bodyMerged.get(item.id);
+      if (!current || isNewer(item.updatedAt, current.updatedAt)) {
         bodyMerged.set(item.id, item);
       }
     }

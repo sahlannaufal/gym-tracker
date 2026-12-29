@@ -132,27 +132,29 @@ export default function Progress() {
 
   const current = selected;
 
-  const maxWeightByDate = new Map<string, number>();
   const filtered = workouts.filter(
     (w) => w.exercise === current && w.date >= rangeStart && w.date <= rangeEnd,
   );
+  // Latihan tanpa beban (semua 0 kg) dipantau lewat repetisi, bukan garis nol.
+  const usesReps = filtered.length > 0 && filtered.every((w) => w.weight === 0);
+  const maxByDate = new Map<string, number>();
   for (const w of filtered) {
-    const max = maxWeightByDate.get(w.date) ?? 0;
-    if (w.weight > max) maxWeightByDate.set(w.date, w.weight);
+    const value = usesReps ? w.reps : w.weight;
+    maxByDate.set(w.date, Math.max(maxByDate.get(w.date) ?? 0, value));
   }
-  const points = [...maxWeightByDate.entries()].sort((a, b) =>
+  const points = [...maxByDate.entries()].sort((a, b) =>
     a[0].localeCompare(b[0])
   );
 
-  const maxWeight = points.length ? Math.max(...points.map((p) => p[1])) : 0;
+  const maxValue = points.length ? Math.max(...points.map((p) => p[1])) : 0;
   const totalVolume = filtered.reduce(
-    (acc, w) => acc + w.weight * w.reps * w.sets,
+    (acc, w) => acc + (usesReps ? 1 : w.weight) * w.reps * w.sets,
     0
   );
 
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
-  const maxVal = Math.max(5, Math.ceil(maxWeight / 5) * 5);
+  const maxVal = Math.max(5, Math.ceil(maxValue / 5) * 5);
 
   const xFor = (i: number) =>
     points.length === 1
@@ -283,19 +285,19 @@ export default function Progress() {
           </svg>
           {points.length === 1 && (
             <p className="mt-1 text-center text-sm text-gray-500">
-              Tambahkan lebih banyak sesi untuk melihat tren beban.
+              Tambahkan lebih banyak sesi untuk melihat tren {usesReps ? "repetisi" : "beban"}.
             </p>
           )}
           <p className="mt-3 text-center text-xs text-gray-500">
-            Grafik menampilkan beban maksimum per sesi.
+            Grafik menampilkan {usesReps ? "repetisi" : "beban"} maksimum per sesi.
           </p>
         </div>
       )}
 
       {current && points.length > 0 && (
         <div className="grid grid-cols-3 gap-2">
-          <Summary label="Max Beban" value={`${maxWeight} kg`} />
-          <Summary label="Total Volume" value={`${Math.round(totalVolume)} kg`} />
+          <Summary label={usesReps ? "Max Repetisi" : "Max Beban"} value={usesReps ? maxValue : `${maxValue} kg`} />
+          <Summary label={usesReps ? "Total Repetisi" : "Total Volume"} value={usesReps ? totalVolume : `${Math.round(totalVolume)} kg`} />
           <Summary label="Total Sesi" value={filtered.length} />
         </div>
       )}
